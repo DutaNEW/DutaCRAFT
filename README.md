@@ -13,6 +13,12 @@ DutaCRAFT bukan produk resmi Minecraft dan tidak berafiliasi dengan Mojang atau 
 - Auto Attack, Auto Fishing, dan Auto Miner dari menu Fitur.
 - Mengirim chat dan perintah ke server, dengan log yang bisa dipantau dari aplikasi.
 
+## Tampilan
+
+| Beranda | Tambah bot | Fitur | Pengaturan |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/01-beranda.jpg" width="200" alt="Beranda DutaCRAFT"> | <img src="docs/screenshots/02-tambah-bot.jpg" width="200" alt="Formulir tambah bot"> | <img src="docs/screenshots/03-fitur.jpg" width="200" alt="Pengaturan fitur per bot"> | <img src="docs/screenshots/04-pengaturan.jpg" width="200" alt="Pengaturan aplikasi"> |
+
 ## Instalasi
 
 Versi terbaru DutaCRAFT diterbitkan di [GitHub Releases](https://github.com/DutaNEW/DutaCRAFT/releases).
