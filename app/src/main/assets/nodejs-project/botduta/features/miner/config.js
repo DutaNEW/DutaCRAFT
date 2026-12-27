@@ -1,8 +1,7 @@
-// Auto Miner lurus ke depan: gali blok apa pun yang bisa digali,
-// maksimal 5 blok di depan bot, diulang terus-menerus.
+// Digenerate otomatis oleh BotDUTA Android dari menu Config.
 module.exports = {
-  enabled: true,
-  waitDelay: 500,
-  digTimeoutMs: 15000,
-  maxFailures: 5
+  "enabled": true,
+  "waitDelay": 500,
+  "digTimeoutMs": 15000,
+  "maxFailures": 5
 }

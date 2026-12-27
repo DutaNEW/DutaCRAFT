@@ -718,13 +718,41 @@ async function lookupAddresses(host) {
   }
   return out
 }
+// Pencarian SRV yang tahan Android. Di HP, dns.resolveSrv (c-ares) tidak
+// punya daftar server DNS karena Android tidak menyediakan
+// /etc/resolv.conf, sehingga pencarian itu selalu gagal dan aplikasi
+// diam-diam jatuh ke port 25565. Karena itu di Android dicoba dulu
+// resolver publik eksplisit, lalu DNS bawaan Node. Hasilnya selalu
+// dipakai eksplisit oleh pemanggil (startBot/diagnostik), jadi
+// minecraft-protocol tidak perlu mengulang pencarian SRV sendiri.
+const publicSrvResolver = new dns.Resolver()
+try { publicSrvResolver.setServers(['1.1.1.1', '8.8.8.8']) } catch (_) {}
+async function lookupSrvRecords(hostname) {
+  const systemTry = () => dns.resolveSrv(hostname)
+  const publicTry = () => publicSrvResolver.resolveSrv(hostname)
+  const tries = process.platform === 'android' ? [publicTry, systemTry] : [systemTry, publicTry]
+  let lastError = null
+  for (const attempt of tries) {
+    try {
+      const records = await attempt()
+      if (records && records.length) return records
+      lastError = null
+    } catch (e) {
+      // Kegagalan resolver pertama bukan vonis akhir: resolver sistem di
+      // Android memang selalu gagal, jadi percobaan berikutnya tetap jalan.
+      lastError = e
+    }
+  }
+  if (lastError) throw lastError
+  return []
+}
 async function resolveMinecraftAddress(host, port, autoSrv = true) {
   const cleanHost = String(host || '').trim().replace(/^\[|\]$/g, '').replace(/\.$/, '')
   if (!cleanHost) throw new Error('Alamat server kosong')
   let endpoint = { host: cleanHost, port: Number(port) || 25565, source: 'DIRECT', srvRecord: null, priority: null, weight: null }
   if (autoSrv) {
     try {
-      const records = await dns.resolveSrv('_minecraft._tcp.' + cleanHost)
+      const records = await lookupSrvRecords('_minecraft._tcp.' + cleanHost)
       const valid = records.filter(r => r && r.name && Number(r.port) > 0 && Number(r.port) <= 65535)
       if (valid.length) {
         const minPriority = Math.min(...valid.map(r => Number(r.priority) || 0))
@@ -925,7 +953,7 @@ async function runConnection(entry, profile) {
 
     entry.message = 'TCP OK; mendeteksi versi server…'
     try {
-      entry.serverInfo = await detectMinecraftVersion(profile.host, profile.port, profile.autoSrv !== false)
+      entry.serverInfo = await detectMinecraftVersion(resolved.host, resolved.port, false)
       entry.message = 'Versi server terdeteksi ' + (entry.serverInfo.name || 'tidak diketahui') + ' (protokol ' + (entry.serverInfo.protocol ?? '?') + '); memulai Mineflayer'
     } catch (pingError) {
       entry.serverInfo = { error: pingError.message }
@@ -939,7 +967,7 @@ async function runConnection(entry, profile) {
       ? settings.app.minecraftVersion
       : profile.minecraftVersion
     const options = {
-      host: profile.host,
+      host: resolved.host,
       username: profile.username,
       auth: profile.auth || settings.app.auth || 'offline',
       version: version === '' ? false : version,
@@ -947,9 +975,10 @@ async function runConnection(entry, profile) {
       logErrors: false, // stack error ditangani handler error di bawah agar tidak dobel
       skipValidation: true
     }
-    // Port default + Auto SRV: biarkan minecraft-protocol yang resolve SRV
-    // sendiri (perilaku 0.2.8+). Port manual / SRV mati: pakai port profil.
-    if (profile.port !== 25565 || profile.autoSrv === false) options.port = profile.port
+    // Host/port selalu endpoint hasil resolveMinecraftAddress di atas.
+    // Pencarian SRV bawaan minecraft-protocol tidak dipakai lagi karena
+    // di Android pencarian itu ikut gagal (c-ares tanpa server DNS).
+    options.port = resolved.port
 
     const bot = mineflayer.createBot(options)
     entry.bot = bot
@@ -1641,7 +1670,7 @@ const server = http.createServer(async (req, res) => {
       }
       try {
         const resolved = await resolveMinecraftAddress(String(b.host), Number(b.port || 25565), b.autoSrv !== false)
-        const serverInfo = await detectMinecraftVersion(String(b.host), Number(b.port || 25565), b.autoSrv !== false)
+        const serverInfo = await detectMinecraftVersion(resolved.host, resolved.port, false)
         return sendJson(res, 200, { ok: true, resolved, server: serverInfo, autoVersion: true, engine: 'Mineflayer' })
       } catch (e) {
         return sendJson(res, 502, { ok: false, error: 'Deteksi versi gagal: ' + (e.message || e), details: errorDetails(e, b.host, b.port) })

@@ -1,6 +1,7 @@
+// Digenerate otomatis oleh BotDUTA Android dari menu Config.
 module.exports = {
-  minecraftVersion: false,
-  auth: 'offline',
-  webhookUrl: '',
-  importantChatKeywords: ['shard', 'spawner', 'dut', 'duta']
+  "minecraftVersion": false,
+  "auth": "offline",
+  "webhookUrl": "",
+  "importantChatKeywords": []
 }

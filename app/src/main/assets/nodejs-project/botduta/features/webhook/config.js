@@ -1,4 +1,5 @@
+// Digenerate otomatis oleh BotDUTA Android dari menu Config.
 module.exports = {
-  enabled: true,
-  defaultColor: 3447003
+  "enabled": false,
+  "defaultColor": 3447003
 }
