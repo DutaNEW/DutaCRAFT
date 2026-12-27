@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.app.ActivityCompat
@@ -23,6 +25,8 @@ import androidx.core.view.WindowInsetsCompat
  */
 class MainActivity : Activity() {
 
+    private var apiToken: String = ""
+
     @Suppress("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,16 +37,52 @@ class MainActivity : Activity() {
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
         )
         requestNotificationPermissionIfNeeded()
+        apiToken = BotRuntimeService.ensureApiToken(this)
 
         val webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = true
             settings.allowContentAccess = false
+            // vc56 hardening: halaman lokal tidak boleh membuka jendela
+            // baru, membaca file lain lewat file URL, atau memuat konten
+            // HTTP campuran. JS tetap aktif karena UI membutuhkannya.
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            settings.allowFileAccessFromFileURLs = false
+            settings.allowUniversalAccessFromFileURLs = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             isFocusable = true
             isFocusableInTouchMode = true
             requestFocus(View.FOCUS_DOWN)
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    // Token hanya heksadesimal dari SecureRandom, aman
+                    // ditempel langsung sebagai literal string JS.
+                    if (apiToken.isNotBlank() && url?.startsWith("file:///android_asset/") == true) {
+                        view?.evaluateJavascript("window.__BOTDUTA_API_TOKEN__='$apiToken';", null)
+                    }
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val target = request?.url ?: return false
+                    return when (target.scheme?.lowercase()) {
+                        "file" -> !(target.path?.startsWith("/android_asset/") == true)
+                        "http", "https" -> {
+                            try {
+                                this@MainActivity.startActivity(Intent(Intent.ACTION_VIEW, target))
+                            } catch (_: Exception) {
+                            }
+                            true
+                        }
+                        else -> true
+                    }
+                }
+            }
             webChromeClient = WebChromeClient()
             overScrollMode = View.OVER_SCROLL_NEVER
             loadUrl("file:///android_asset/index.html")

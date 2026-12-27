@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTP cleartext hanya untuk API lokal loopback (UI WebView ke
+     127.0.0.1:3210). Semua alamat lain wajib HTTPS. Komunikasi Minecraft
+     adalah TCP biasa dan tidak diatur oleh konfigurasi ini. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

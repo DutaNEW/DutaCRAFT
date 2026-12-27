@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
@@ -12,6 +13,7 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import java.io.File
+import java.security.SecureRandom
 import java.util.zip.ZipFile
 
 /**
@@ -41,6 +43,34 @@ class BotRuntimeService : Service() {
 
         @Volatile
         private var nodeStarted = false
+
+        /**
+         * Token autentikasi API lokal (vc56+), disimpan hanya di filesDir
+         * privat aplikasi. Dibuat oleh Kotlin lebih dulu agar MainActivity
+         * bisa menyuntikkannya ke WebView; main.js membaca file yang sama
+         * dan membuatnya sendiri bila belum ada (mode desktop/pengujian).
+         */
+        @Synchronized
+        fun ensureApiToken(context: Context): String {
+            val file = File(context.filesDir, "api-token.txt")
+            try {
+                if (file.isFile) {
+                    val existing = file.readText().trim()
+                    if (existing.length >= 32) return existing
+                }
+            } catch (_: Exception) {
+            }
+            val bytes = ByteArray(32)
+            SecureRandom().nextBytes(bytes)
+            val token = bytes.joinToString("") { "%02x".format(it) }
+            try {
+                file.writeText(token + "\n")
+                file.setReadable(true, true)
+                file.setWritable(true, true)
+            } catch (_: Exception) {
+            }
+            return token
+        }
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
@@ -125,6 +155,7 @@ class BotRuntimeService : Service() {
             try {
                 val projectDir = File(filesDir, RUNTIME_DIR_NAME)
                 ensureRuntimeExtracted(projectDir)
+                ensureApiToken(this@BotRuntimeService)
                 require(File(projectDir, "node_modules/mineflayer/package.json").isFile) { "Mineflayer tidak ikut terkemas" }
                 require(File(projectDir, "node_modules/minecraft-protocol/package.json").isFile) { "minecraft-protocol tidak ikut terkemas" }
                 require(File(projectDir, "node_modules/minecraft-data/package.json").isFile) { "minecraft-data tidak ikut terkemas" }

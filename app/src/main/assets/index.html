@@ -519,6 +519,7 @@ Nama bot harus sama dengan nama di profil. Kata all membuat perintah berlaku unt
 
 <script>
 const API='http://127.0.0.1:3210';
+const __botdutaTokenReady=(async()=>{for(let i=0;i<50;i++){const t=window.__BOTDUTA_API_TOKEN__||'';if(t)return t;await new Promise(r=>setTimeout(r,100))}return window.__BOTDUTA_API_TOKEN__||''})();
 let botsCache=[];
 let settingsCache=null;
 let logSeq=0;
@@ -528,7 +529,8 @@ let toastTimer=null;
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600)}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 async function api(path,opts={}){
-  const r=await fetch(API+path,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})},cache:'no-store'});
+  const token=await __botdutaTokenReady;
+  const r=await fetch(API+path,{...opts,headers:{'Content-Type':'application/json',...(token?{'Authorization':'Bearer '+token}:{}),...(opts.headers||{})},cache:'no-store'});
   let d={}; try{d=await r.json()}catch(_){}
   if(!r.ok||d.ok===false){const e=new Error(d.error||('HTTP '+r.status));e.status=r.status;e.data=d;throw e}
   return d;

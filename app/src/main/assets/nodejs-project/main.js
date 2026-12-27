@@ -38,7 +38,7 @@ const https = require('https')
 const dns = require('dns').promises
 const util = require('util')
 
-const APP_VERSION = '0.4.0'
+const APP_VERSION = '0.4.1'
 const API_PORT = 3210
 
 function pickDataDir() {
@@ -55,6 +55,28 @@ const consoleLogFile = path.join(dataDir, 'botduta-console.log')
 const botdutaDir = path.join(__dirname, 'botduta')
 
 try { fs.mkdirSync(dataDir, { recursive: true }) } catch (_) {}
+
+// Token autentikasi API lokal (per instalasi, hanya di folder privat
+// aplikasi). Kotlin (MainActivity/BotRuntimeService) membuat file yang sama
+// lebih dulu agar token bisa disuntikkan ke WebView; Node membuatnya sendiri
+// bila dijalankan langsung (mode desktop/pengujian).
+function loadOrCreateApiToken() {
+  const tokenFile = path.join(dataDir, 'api-token.txt')
+  try {
+    const existing = fs.readFileSync(tokenFile, 'utf8').trim()
+    if (existing.length >= 32) return existing
+  } catch (_) {}
+  const created = crypto.randomBytes(32).toString('hex')
+  try { fs.writeFileSync(tokenFile, created + '\n', { mode: 0o600 }) } catch (e) { console.error('[API] Gagal menulis token:', e.message) }
+  return created
+}
+const API_TOKEN = loadOrCreateApiToken()
+function isApiAuthorized(req) {
+  const header = String(req.headers.authorization || '')
+  const presented = header.startsWith('Bearer ') ? header.slice(7).trim() : String(req.headers['x-botduta-token'] || '')
+  if (!presented || presented.length !== API_TOKEN.length) return false
+  try { return crypto.timingSafeEqual(Buffer.from(presented), Buffer.from(API_TOKEN)) } catch (_) { return false }
+}
 
 // ---------------------------------------------------------------------------
 // Dependensi runtime (dibundel CI dari package.json root project ini)
@@ -540,18 +562,73 @@ function sanitizeProfile(raw, existing) {
   }
 }
 
+// Password profil dienkripsi saat disimpan (AES-256-GCM, kunci acak per
+// instalasi di file privat terpisah). Di memori profil tetap plaintext agar
+// AutoLogin bisa berjalan. Ini melindungi file botduta-bots.json bila
+// bocor/terbaca orang lain; terhadap root perangkat kuncinya ikut terbaca,
+// jadi bukan pengganti perlindungan sistem Android.
+const DATA_KEY_FILE = path.join(dataDir, 'botduta-data.key')
+let __dataKey = null
+function loadDataKey() {
+  if (__dataKey) return __dataKey
+  try {
+    const key = Buffer.from(fs.readFileSync(DATA_KEY_FILE, 'utf8').trim(), 'base64')
+    if (key.length === 32) { __dataKey = key; return __dataKey }
+  } catch (_) {}
+  const key = crypto.randomBytes(32)
+  __dataKey = key
+  try { fs.writeFileSync(DATA_KEY_FILE, key.toString('base64') + '\n', { mode: 0o600 }) } catch (e) { console.error('[STORE] Gagal menulis kunci data:', e.message) }
+  return __dataKey
+}
+function encryptSecret(plain) {
+  const value = String(plain ?? '')
+  if (!value || value.startsWith('enc:v1:')) return value
+  const iv = crypto.randomBytes(12)
+  const cipher = crypto.createCipheriv('aes-256-gcm', loadDataKey(), iv)
+  const enc = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()])
+  const tag = cipher.getAuthTag()
+  return 'enc:v1:' + iv.toString('base64') + ':' + tag.toString('base64') + ':' + enc.toString('base64')
+}
+function decryptSecret(stored) {
+  const value = String(stored ?? '')
+  if (!value || !value.startsWith('enc:v1:')) return value
+  try {
+    const parts = value.split(':')
+    if (parts.length !== 5) return ''
+    const decipher = crypto.createDecipheriv('aes-256-gcm', loadDataKey(), Buffer.from(parts[2], 'base64'))
+    decipher.setAuthTag(Buffer.from(parts[3], 'base64'))
+    return Buffer.concat([decipher.update(Buffer.from(parts[4], 'base64')), decipher.final()]).toString('utf8')
+  } catch (_) {
+    console.error('[STORE] Gagal mendekripsi password tersimpan (kunci data berbeda?)')
+    return ''
+  }
+}
+
 let bots = []
+let needsCryptoMigration = false
 try {
   if (fs.existsSync(botsFile)) {
     const parsed = JSON.parse(fs.readFileSync(botsFile, 'utf8'))
-    if (Array.isArray(parsed)) bots = parsed.map(p => sanitizeProfile(p, p))
+    if (Array.isArray(parsed)) bots = parsed.map(p => {
+      if ((p.password && !String(p.password).startsWith('enc:v1:')) || (p.registerPassword && !String(p.registerPassword).startsWith('enc:v1:'))) needsCryptoMigration = true
+      const q = { ...p, password: decryptSecret(p.password || ''), registerPassword: decryptSecret(p.registerPassword || '') }
+      return sanitizeProfile(q, q)
+    })
   }
 } catch (e) {
   console.error('[STORE] Gagal memuat profil bot:', e.message)
 }
 function saveBots() {
-  fs.writeFileSync(botsFile, JSON.stringify(bots, null, 2), { mode: 0o600 })
+  const stored = bots.map(p => ({
+    ...p,
+    password: encryptSecret(p.password || ''),
+    registerPassword: encryptSecret(p.registerPassword || '')
+  }))
+  fs.writeFileSync(botsFile, JSON.stringify(stored, null, 2), { mode: 0o600 })
 }
+// Migrasi startup pertama vc56: profil lama yang masih plaintext langsung
+// ditulis ulang terenkripsi, tanpa menunggu profil disimpan lagi.
+if (needsCryptoMigration) { try { saveBots() } catch (_) {} }
 
 // ---------------------------------------------------------------------------
 // Diagnostics runtime (format dipertahankan dari 0.3.10 agar CI smoke test
@@ -1350,12 +1427,11 @@ async function executeConsoleCommand(rawInput) {
 // HTTP API lokal
 // ---------------------------------------------------------------------------
 function sendJson(res, status, obj) {
+  // Header CORS disetel handler utama hanya untuk origin yang diizinkan
+  // (halaman aplikasi sendiri), bukan '*' untuk semua situs.
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type'
+    'Cache-Control': 'no-store'
   })
   res.end(JSON.stringify(obj))
 }
@@ -1374,10 +1450,22 @@ function readJsonBody(req) {
 }
 
 const server = http.createServer(async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
-  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
+  // Origin yang diizinkan hanya halaman aplikasi sendiri (WebView file://
+  // terkirim sebagai 'null'/'file://') atau klien tanpa Origin (CI/scripts
+  // lokal, yang tetap wajib token). Situs web lain ditolak sebelum route.
+  const origin = String(req.headers.origin || '')
+  const originAllowed = !origin || origin === 'null' || origin === 'file://'
+  if (originAllowed) {
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+  }
+  if (req.method === 'OPTIONS') {
+    if (!originAllowed) return sendJson(res, 403, { ok: false, error: 'Origin tidak diizinkan' })
+    res.writeHead(204); return res.end()
+  }
+  if (!originAllowed) return sendJson(res, 403, { ok: false, error: 'Origin tidak diizinkan' })
+  if (!isApiAuthorized(req)) return sendJson(res, 401, { ok: false, error: 'Tidak ter-autentikasi' })
 
   let url
   try { url = new URL(req.url, 'http://127.0.0.1') } catch (_) { return sendJson(res, 400, { ok: false, error: 'URL tidak valid' }) }

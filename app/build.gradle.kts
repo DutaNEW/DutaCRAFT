@@ -10,8 +10,8 @@ android {
         applicationId = "site.serbatools.botduta"
         minSdk = 24
         targetSdk = 35
-        versionCode = 55
-        versionName = "0.4.0-full-features"
+        versionCode = 56
+        versionName = "0.4.1"
         // CATATAN: abiFilters SENGAJA tidak dipakai di sini. Mulai split APK
         // per-ABI (blok splits di bawah), abiFilters yang terdeteksi AGP
         // sebagai konflik dengan filter splits: "Conflicting configuration:
