@@ -449,8 +449,10 @@ jobs:
           # node_modules) + startup Node di emulator bisa memakan waktu.
           # Setiap 30 percobaan (60 dtk) cetak progres + snapshot logcat
           # BotDUTA agar penyebab keterlambatan/kegagalan terlihat dari log.
+          TOKEN=""
           for i in $(seq 1 240); do
-            if curl -fsS http://127.0.0.1:3210/runtime-diagnostics -o runtime-diagnostics.json; then break; fi
+            if [ -z "$TOKEN" ]; then TOKEN="$(adb shell run-as site.serbatools.botduta cat files/api-token.txt 2>/dev/null | tr -d '\r\n' || true)"; fi
+            if [ -n "$TOKEN" ] && curl -fsS -H "Authorization: Bearer $TOKEN" http://127.0.0.1:3210/runtime-diagnostics -o runtime-diagnostics.json; then break; fi
             if [ $((i % 30)) -eq 0 ]; then
               echo "[smoke] diagnostics belum siap (percobaan $i/240, pid=$(adb shell pidof site.serbatools.botduta 2>/dev/null || echo none))"
               adb logcat -d -s BotDUTA:I AndroidRuntime:E | tail -20
