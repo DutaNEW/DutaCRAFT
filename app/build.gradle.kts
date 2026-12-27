@@ -97,7 +97,7 @@ android {
         val envKeyPassword = System.getenv("BOTDUTA_KEY_PASSWORD")
         if (!envKeystorePath.isNullOrBlank() && !envStorePassword.isNullOrBlank() &&
             !envKeyAlias.isNullOrBlank() && !envKeyPassword.isNullOrBlank()) {
-            val envKeystoreFile = java.io.File(envKeystorePath!!)
+            val envKeystoreFile = rootProject.file(envKeystorePath)
             getByName("debug") {
                 storeFile = envKeystoreFile
                 storePassword = envStorePassword
