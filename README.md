@@ -45,3 +45,7 @@ Data hanya dikirim ke pihak yang diperlukan agar aplikasi berfungsi:
 Saat ini tidak ada analytics, iklan, atau pelacak pihak ketiga.
 
 Profil bot disimpan lokal di HP kamu di folder privat aplikasi, dan field password terenkripsi saat disimpan di perangkat.
+
+## Lisensi
+
+DutaCRAFT dilisensikan di bawah [MIT License](LICENSE). Dependensi di dalam aplikasi tetap memakai lisensi masing-masing.
