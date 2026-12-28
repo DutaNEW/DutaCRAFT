@@ -7,7 +7,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="BotDUTA"
+        android:label="DutaCRAFT"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"

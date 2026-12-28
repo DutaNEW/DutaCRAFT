@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikon kecil status bar untuk notifikasi foreground service.
+     Siluet blok creeper: persegi membulat dengan dua mata dan mulut
+     sebagai lubang (evenOdd), digambar putih sesuai aturan small icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M5,3h14a2,2 0,0 1,2 2v14a2,2 0,0 1,-2 2H5a2,2 0,0 1,-2 -2V5a2,2 0,0 1,2 -2zM7,9h4v5H7zM13,9h4v5h-4zM7,16h3v2h4v-2h3v3H7z" />
+</vector>

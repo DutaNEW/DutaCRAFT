@@ -8,7 +8,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -35,9 +37,11 @@ import java.util.zip.ZipFile
 class BotRuntimeService : Service() {
 
     companion object {
-        private const val TAG = "BotDUTA"
+        private const val TAG = "DutaCRAFT"
         private const val CHANNEL_ID = "botduta_runtime"
         private const val NOTIFICATION_ID = 3210
+        private const val WAKE_LOCK_TIMEOUT_MS = 35L * 60L * 1000L
+        private const val WAKE_LOCK_RENEW_INTERVAL_MS = 30L * 60L * 1000L
         private const val RUNTIME_DIR_NAME = "nodejs-project-0.4.0"
         private const val PRESERVE_DIR_NAME = "botduta-preserved-data"
 
@@ -74,6 +78,10 @@ class BotRuntimeService : Service() {
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private val wakeLockHandler = Handler(Looper.getMainLooper())
+    private val wakeLockRenewal = Runnable {
+        if (wakeLock != null) acquireWakeLock()
+    }
 
     external fun startNodeWithArguments(arguments: Array<String>): Int
 
@@ -110,8 +118,8 @@ class BotRuntimeService : Service() {
             PendingIntent.FLAG_IMMUTABLE
         )
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("BotDUTA aktif")
+            .setSmallIcon(R.drawable.ic_stat_dutacraft)
+            .setContentTitle("DutaCRAFT aktif")
             .setContentText("Runtime bot Minecraft berjalan. Ketuk untuk membuka aplikasi.")
             .setContentIntent(openAppIntent)
             .setOngoing(true)
@@ -128,10 +136,18 @@ class BotRuntimeService : Service() {
     private fun acquireWakeLock() {
         try {
             val powerManager = getSystemService(POWER_SERVICE) as PowerManager
-            wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BotDUTA:Runtime").apply {
+            val lock = wakeLock ?: powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DutaCRAFT:Runtime").apply {
                 setReferenceCounted(false)
-                acquire()
             }
+            wakeLock = lock
+            // Timeout wajib ada: tanpa batas, lock bisa tertahan selamanya
+            // bila service mati abnormal. Lock diperbarui berkala oleh
+            // wakeLockRenewal selama service hidup, jadi koneksi bot tetap
+            // terjaga tanpa menahan CPU tanpa akhir.
+            if (lock.isHeld) lock.release()
+            lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+            wakeLockHandler.removeCallbacks(wakeLockRenewal)
+            wakeLockHandler.postDelayed(wakeLockRenewal, WAKE_LOCK_RENEW_INTERVAL_MS)
         } catch (error: Exception) {
             Log.w(TAG, "WakeLock tidak bisa diambil: ${error.message}")
             wakeLock = null
@@ -139,6 +155,7 @@ class BotRuntimeService : Service() {
     }
 
     private fun releaseWakeLock() {
+        wakeLockHandler.removeCallbacks(wakeLockRenewal)
         try {
             if (wakeLock?.isHeld == true) wakeLock?.release()
         } catch (_: Exception) {
@@ -177,7 +194,7 @@ class BotRuntimeService : Service() {
                 synchronized(BotRuntimeService::class.java) { nodeStarted = false }
                 stopSelf()
             }
-        }, "BotDUTA-Node-Runtime").start()
+        }, "DutaCRAFT-Node-Runtime").start()
     }
 
     /**
@@ -279,7 +296,7 @@ class BotRuntimeService : Service() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "BotDUTA Runtime", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(CHANNEL_ID, "DutaCRAFT Runtime", NotificationManager.IMPORTANCE_LOW)
             channel.description = "Menampilkan status runtime bot Minecraft yang dimulai pengguna"
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }

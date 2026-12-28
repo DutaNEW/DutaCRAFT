@@ -1,9 +1,9 @@
 'use strict'
 /*
- * BotDUTA Android Runtime 0.4.0
+ * DutaCRAFT Android Runtime 0.4.2
  * ------------------------------
  * Jembatan antara aplikasi Android (WebView UI di assets/index.html) dan
- * engine bot BotDUTA v2.13.0 yang ada di folder botduta/.
+ * engine bot yang ada di folder botduta/.
  *
  * Berbeda dengan versi 0.3.x (probe), file ini TIDAK membuat koneksi
  * Mineflayer sendiri-sendiri. Ia memasang seluruh engine asli:
@@ -13,7 +13,7 @@
  *   - Macro Quantum Storage     (features/macro)
  *   - Auto Buy + Auto Storage   (features/autobuy + storage)
  *   - Smart Reconnect + Resume  (core/resume-manager, core/state-manager)
- *   - Important Chat + Webhook  (features/chat, features/webhook)
+ *   - Important Chat            (features/chat)
  * lalu mengeksposnya lewat HTTP API lokal 127.0.0.1:3210 untuk UI:
  *   profil bot (add/edit/hapus), konfigurasi global, toggle fitur per bot,
  *   console + log streaming, dan quick chat.
@@ -38,7 +38,7 @@ const https = require('https')
 const dns = require('dns').promises
 const util = require('util')
 
-const APP_VERSION = '0.4.1'
+const APP_VERSION = '0.4.2'
 const API_PORT = 3210
 
 function pickDataDir() {
@@ -476,7 +476,7 @@ let settings = loadSettings()
 function writeBotdutaConfig(relativePath, value) {
   const file = path.join(botdutaDir, relativePath)
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, '// Digenerate otomatis oleh BotDUTA Android dari menu Config.\nmodule.exports = ' + JSON.stringify(value, null, 2) + '\n')
+  fs.writeFileSync(file, '// Digenerate otomatis oleh DutaCRAFT Android dari menu Config.\nmodule.exports = ' + JSON.stringify(value, null, 2) + '\n')
 }
 function applySettingsToBotdutaFiles() {
   if (!fs.existsSync(botdutaDir)) return
@@ -727,10 +727,50 @@ async function lookupAddresses(host) {
 // minecraft-protocol tidak perlu mengulang pencarian SRV sendiri.
 const publicSrvResolver = new dns.Resolver()
 try { publicSrvResolver.setServers(['1.1.1.1', '8.8.8.8']) } catch (_) {}
+// Cadangan terakhir pencarian SRV: DNS-over-HTTPS (DoH). Dipakai hanya bila
+// resolver UDP biasa gagal semua (mis. jaringan memblokir DNS keluar ke
+// 1.1.1.1/8.8.8.8), karena DoH berjalan di atas HTTPS 443 yang jauh lebih
+// jarang diblokir. Kegagalan DoH tidak fatal: dohTry mengembalikan [] agar
+// pemanggil tetap jatuh ke mode DIRECT persis seperti sebelumnya.
+function dohSrvQuery(url) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { headers: { Accept: 'application/dns-json' } }, (res) => {
+      if (res.statusCode !== 200) { res.resume(); reject(new Error('DoH HTTP ' + res.statusCode)); return }
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (chunk) => { body += chunk; if (body.length > 65536) req.destroy(new Error('Respons DoH terlalu besar')) })
+      res.on('end', () => {
+        try {
+          const json = JSON.parse(body)
+          const answers = Array.isArray(json.Answer) ? json.Answer : []
+          resolve(answers.filter((a) => a && a.type === 33 && typeof a.data === 'string').map((a) => {
+            const parts = a.data.trim().split(/\s+/)
+            return { priority: Number(parts[0]) || 0, weight: Number(parts[1]) || 0, port: Number(parts[2]) || 0, name: String(parts[3] || '').replace(/\.$/, '') }
+          }).filter((r) => r.name && r.port > 0 && r.port <= 65535))
+        } catch (e) { reject(e) }
+      })
+    })
+    req.on('error', reject)
+    req.setTimeout(5000, () => req.destroy(new Error('Timeout DoH')))
+  })
+}
+async function lookupSrvViaDoh(hostname) {
+  const encoded = encodeURIComponent(hostname)
+  const urls = [
+    'https://one.one.one.one/dns-query?name=' + encoded + '&type=SRV',
+    'https://dns.google/resolve?name=' + encoded + '&type=SRV'
+  ]
+  let lastError = null
+  for (const url of urls) {
+    try { return await dohSrvQuery(url) } catch (e) { lastError = e }
+  }
+  throw lastError || new Error('DoH gagal')
+}
 async function lookupSrvRecords(hostname) {
   const systemTry = () => dns.resolveSrv(hostname)
   const publicTry = () => publicSrvResolver.resolveSrv(hostname)
-  const tries = process.platform === 'android' ? [publicTry, systemTry] : [systemTry, publicTry]
+  const dohTry = async () => { try { return await lookupSrvViaDoh(hostname) } catch (_) { return [] } }
+  const tries = process.platform === 'android' ? [publicTry, systemTry, dohTry] : [systemTry, publicTry, dohTry]
   let lastError = null
   for (const attempt of tries) {
     try {
@@ -895,7 +935,7 @@ function stopBotManually(entry, { keepEntry = true } = {}) {
     // bot baru yang mungkin sudah mulai.
     entry._endHandledFor = bot
     stopAllFeatureEngines(bot)
-    try { bot.quit('Stopped manually from BotDUTA Android') } catch (_) { try { bot.end() } catch (_) {} }
+    try { bot.quit('Stopped manually from DutaCRAFT Android') } catch (_) { try { bot.end() } catch (_) {} }
   }
   if (profile) {
     try { engines.stateManager.markManualStop(profile.username) } catch (_) {}
@@ -1505,7 +1545,7 @@ const server = http.createServer(async (req, res) => {
       const diag = runtimeDiagnostics()
       return sendJson(res, 200, {
         ok: true,
-        app: 'BotDUTA Android',
+        app: 'DutaCRAFT Android',
         appVersion: APP_VERSION,
         ...diag,
         versionPingLoaded: Boolean(minecraftProtocol && typeof minecraftProtocol.ping === 'function'),
@@ -1732,6 +1772,6 @@ console.log(`Konfigurasi global: ${settingsFile}`)
 console.log(`Data folder: ${dataDir}`)
 
 server.listen(API_PORT, '127.0.0.1', () => {
-  console.log(`[BotDUTA Android] API ready at 127.0.0.1:${API_PORT}; Node ${process.version}; Mineflayer ${mineflayer ? 'loaded' : 'MISSING'}; fitur: AutoLogin, Attack, Fishing, Miner, Macro, AutoBuy+Storage, Reconnect/Resume`)
-  if (Object.keys(dependencyErrors).length) console.log('[BotDUTA Android] Dependency errors:', JSON.stringify(dependencyErrors))
+  console.log(`[DutaCRAFT Android] API ready at 127.0.0.1:${API_PORT}; Node ${process.version}; Mineflayer ${mineflayer ? 'loaded' : 'MISSING'}; fitur: AutoLogin, Attack, Fishing, Miner, Macro, AutoBuy+Storage, Reconnect/Resume`)
+  if (Object.keys(dependencyErrors).length) console.log('[DutaCRAFT Android] Dependency errors:', JSON.stringify(dependencyErrors))
 })

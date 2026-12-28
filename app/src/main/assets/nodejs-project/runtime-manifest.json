@@ -1,5 +1,5 @@
 {
-  "appVersion": "0.4.0",
+  "appVersion": "0.4.2",
   "nodeRuntime": "24.22.1-0",
   "pins": {
     "mineflayer": "ad4af12611fd55309bb387b2b416212bffb0eddf",
@@ -9,5 +9,5 @@
     "minecraft-data": "312f3cada17a7d9e2e1a1834fe26f17296163096"
   },
   "lockfileSha256": "GENERATED_BY_CI",
-  "buildStamp": "security-hardening-20261227"
+  "buildStamp": "a11y-wakelock-srvdoh-20261228"
 }
