@@ -1,4 +1,4 @@
-name: Build BotDUTA Android 0.4.0 (Full Features)
+name: Build DutaCRAFT Android v0.4.2
 
 on:
   workflow_dispatch:
@@ -17,6 +17,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -281,6 +285,25 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
+      # Quality gate laporan (mengikuti skill kotlin-android-ci): lint dan
+      # unit test berjalan sebelum build. continue-on-error membuatnya
+      # non-blocking untuk rilis sideload; laporannya tetap diunggah
+      # sebagai artifact agar temuan terlihat dan dapat dinaikkan menjadi
+      # gate penuh setelah baseline bersih.
+      - name: Run lint and unit tests (report)
+        continue-on-error: true
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle --no-daemon lintDebug testDebugUnitTest
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: ${{ env.PROJECT_DIR }}/app/build/reports/
+          retention-days: 7
+          if-no-files-found: ignore
 
       # Pengaman: flag standar C++ dari CMake posisinya terakhir dan
       # mengalahkan cppFlags Gradle. Bila salah satu file (CMakeLists.txt
