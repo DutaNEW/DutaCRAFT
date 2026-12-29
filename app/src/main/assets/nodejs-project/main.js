@@ -38,7 +38,7 @@ const https = require('https')
 const dns = require('dns').promises
 const util = require('util')
 
-const APP_VERSION = '0.4.2'
+const APP_VERSION = '0.4.3'
 const API_PORT = 3210
 
 function pickDataDir() {
@@ -106,9 +106,25 @@ const logCollectors = new Set()
 let logSeq = 0
 let logEmitCounter = 0
 
+// Timestamp tampilan log mengikuti zona waktu HP (waktu lokal device),
+// bukan UTC seperti toISOString(). Format tetap ISO-like
+// (YYYY-MM-DDTHH:mm:ss+hh:mm) supaya pemotong jam di UI dan "Salin
+// catatan" (slice 11-19) tidak berubah. Offset diperoleh dari
+// getTimezoneOffset() sistem, jadi mengikuti setting zona waktu HP
+// tanpa perlu database zona waktu ICU di Node Mobile. Timestamp mesin
+// (heartbeat/processStartedAt) sengaja tetap ISO UTC.
+function logTimestamp() {
+  const d = new Date()
+  const pad = (n, l = 2) => String(n).padStart(l, '0')
+  const offsetMin = -d.getTimezoneOffset()
+  const sign = offsetMin >= 0 ? '+' : '-'
+  const absOff = Math.abs(offsetMin)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${sign}${pad(Math.floor(absOff / 60))}:${pad(absOff % 60)}`
+}
+
 function emitLog(level, args) {
   const message = util.format(...args)
-  const entry = { seq: ++logSeq, time: new Date().toISOString(), level, kind: 'log', message }
+  const entry = { seq: ++logSeq, time: logTimestamp(), level, kind: 'log', message }
   logBuffer.push(entry)
   if (logBuffer.length > 1500) logBuffer.splice(0, logBuffer.length - 1500)
   for (const collector of logCollectors) {
@@ -135,7 +151,7 @@ function appendLogFile(entry) {
 
 function pushChatEntry(username, text) {
   if (!text) return
-  const entry = { seq: ++logSeq, time: new Date().toISOString(), level: 'chat', kind: 'chat', bot: username, message: `[${username}] ${text}` }
+  const entry = { seq: ++logSeq, time: logTimestamp(), level: 'chat', kind: 'chat', bot: username, message: `[${username}] ${text}` }
   logBuffer.push(entry)
   if (logBuffer.length > 1500) logBuffer.splice(0, logBuffer.length - 1500)
   appendLogFile(entry)
@@ -252,6 +268,7 @@ function defaultSettings() {
       moveDelay: 4000,
       loadDelay: 10000,
       randomMoveDelay: 1500,
+      minCommandDelayMs: 2000,
       registerCommand: '/register {password}',
       loginCommand: '/login {password}',
       registerPromptPatterns: [
@@ -443,6 +460,7 @@ function sanitizeSettings(raw) {
       moveDelay: asNum(auth.moveDelay, d.autologin.moveDelay, 0, 120000),
       loadDelay: asNum(auth.loadDelay, d.autologin.loadDelay, 0, 300000),
       randomMoveDelay: asNum(auth.randomMoveDelay, d.autologin.randomMoveDelay, 0, 120000),
+      minCommandDelayMs: asNum(auth.minCommandDelayMs, d.autologin.minCommandDelayMs, 2000, 60000),
       registerCommand: asStr(auth.registerCommand, d.autologin.registerCommand),
       loginCommand: asStr(auth.loginCommand, d.autologin.loginCommand),
       registerPromptPatterns: unionPatterns(d.autologin.registerPromptPatterns, auth.registerPromptPatterns),
@@ -505,19 +523,38 @@ function clearBotdutaRequireCache() {
     if (key.startsWith(prefix)) delete require.cache[key]
   }
 }
+const lazyLoadedEngines = new Set()
 function loadEngines() {
   clearBotdutaRequireCache()
+  lazyLoadedEngines.clear()
   engines = {
     attack: require('./botduta/features/attack'),
     fishing: require('./botduta/features/fishing'),
     miner: require('./botduta/features/miner'),
-    macro: require('./botduta/features/macro'),
-    autobuy: require('./botduta/features/autobuy'),
     autologin: require('./botduta/features/autologin'),
     stateManager: require('./botduta/core/state-manager'),
     resumeManager: require('./botduta/core/resume-manager'),
     cleaner: require('./botduta/utils/cleaner')
   }
+  // Fitur tersembunyi dari UI rilis (Macro, AutoBuy/Storage) dimuat malas
+  // pada akses pertama supaya heap dan waktu start runtime hemat di HP RAM
+  // kecil. Getter pertama memuat modulnya lalu mengganti dirinya dengan
+  // nilai biasa; jalur panas (status/stop) memeriksa lazyLoadedEngines
+  // supaya tidak memicu pemuatan yang tidak perlu.
+  const lazy = (name, loader) => {
+    Object.defineProperty(engines, name, {
+      enumerable: true,
+      configurable: true,
+      get() {
+        const value = loader()
+        lazyLoadedEngines.add(name)
+        Object.defineProperty(engines, name, { value, enumerable: true, writable: true, configurable: true })
+        return value
+      }
+    })
+  }
+  lazy('macro', () => require('./botduta/features/macro'))
+  lazy('autobuy', () => require('./botduta/features/autobuy'))
   return engines
 }
 
@@ -634,6 +671,76 @@ if (needsCryptoMigration) { try { saveBots() } catch (_) {} }
 // Diagnostics runtime (format dipertahankan dari 0.3.10 agar CI smoke test
 // tetap dapat memverifikasi Node 24 + Minecraft 26.3 + pin dependensi)
 // ---------------------------------------------------------------------------
+const PROCESS_STARTED_AT = new Date().toISOString()
+function readJsonFileSafe(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch (_) { return null }
+}
+function writeRuntimeHeartbeat() {
+  try {
+    let online = 0
+    for (const entry of live.values()) if (isBotOnline(entry.bot)) online++
+    let desired = 0
+    for (const profile of bots) {
+      try { if (engines.stateManager.getDesiredRunning(profile.username)) desired++ } catch (_) {}
+    }
+    const payload = { updatedAt: new Date().toISOString(), processStartedAt: PROCESS_STARTED_AT, botsOnline: online, desiredRunning: desired }
+    fs.writeFileSync(path.join(dataDir, 'runtime-heartbeat.json'), JSON.stringify(payload, null, 2))
+  } catch (_) {}
+}
+function restoreDesiredBotsOnStartup() {
+  try {
+    if (!settings.features.autoReconnect) return
+    const targets = bots.filter(profile => {
+      try {
+        const saved = engines.stateManager.getResumeState(profile.username)
+        return Boolean(saved.desiredRunning && !saved.manualStop)
+      } catch (_) { return false }
+    })
+    if (!targets.length) return
+    console.log(`[DutaCRAFT] Auto-restore: ${targets.length} bot berniat jalan dari sesi sebelumnya.`)
+    targets.forEach((profile, i) => {
+      setTimeout(() => {
+        try { connectProfile(profile) } catch (e) { console.error(`[${profile.username}] Auto-restore gagal:`, e?.message || e) }
+      }, 1000 + i * 1500)
+    })
+  } catch (e) {
+    console.error('[DutaCRAFT] Auto-restore gagal:', e?.message || e)
+  }
+}
+// Detektor jeda beku (v0.4.4): di sebagian HP (mis. Transsion/XOS), proses
+// aplikasi dibekukan sistem saat Home/layar mati meskipun service foreground,
+// WakeLock, dan izin baterai sudah benar. Timer JS ikut berhenti, jadi jeda
+// antar-tick yang jauh lebih besar dari interval adalah bukti proses sempat
+// beku. Saat thaw, socket bot hampir selalu sudah basi (keepalive terputus
+// selama beku; tulisan pertama sesudahnya gagal `write ECONNABORTED`). Akhiri
+// sesi itu sekarang supaya jalur reconnect lama berjalan detik itu juga,
+// alih-alih menunggu write berikutnya gagal. Bila socket ternyata masih
+// sehat dan freeze singkat, reconnect dari awal tetap murah (login offline).
+let freezeLastTickAt = Date.now()
+function checkFreezeGap() {
+  const now = Date.now()
+  const gapMs = now - freezeLastTickAt
+  freezeLastTickAt = now
+  if (gapMs < 15000) return
+  const gapSec = Math.round(gapMs / 1000)
+  let acted = 0
+  for (const entry of live.values()) {
+    try {
+      if (!entry || entry.manualStop || !entry.bot) continue
+      const bot = entry.bot
+      const client = bot._client
+      const socket = client && client.socket
+      const socketAlive = Boolean(socket && !socket.destroyed && socket.writable && !client.ended)
+      console.warn(`[DutaCRAFT] Proses sempat beku ~${gapSec} dtk; sesi bot diperbarui sekarang (socket ${socketAlive ? 'terlihat hidup tapi basi' : 'sudah mati'}) agar reconnect segar.`)
+      try { bot.end() } catch (_) { try { bot.quit('Sesi diperbarui setelah proses beku') } catch (_) {} }
+      acted++
+    } catch (_) {}
+  }
+  if (!acted) console.warn(`[DutaCRAFT] Jeda proses ~${gapSec} dtk terdeteksi (sistem membekukan aplikasi).`)
+  try { writeRuntimeHeartbeat() } catch (_) {}
+}
+setInterval(checkFreezeGap, 1000)
+
 function runtimeDiagnostics() {
   const out = {
     node: process.version,
@@ -685,6 +792,8 @@ function runtimeDiagnostics() {
   if (!out.mineflayerLoaded) out.runtimeProblems.push('Mineflayer tidak berhasil dimuat')
   if (!out.protocolLoaded) out.runtimeProblems.push('minecraft-protocol tidak berhasil dimuat')
   if (!out.minecraftData26_3 || protocolVersion !== 777 || out.minecraftData26_3?.minecraftVersion !== '26.3') out.runtimeProblems.push('Data Minecraft 26.3/protokol 777 tidak tersedia')
+  out.backgroundStatus = readJsonFileSafe(path.join(dataDir, 'background-status.json'))
+  out.runtimeHeartbeat = readJsonFileSafe(path.join(dataDir, 'runtime-heartbeat.json'))
   return out
 }
 function runtimeGateAllowsConnect() {
@@ -876,7 +985,7 @@ function featureStatusOf(profile) {
   if (bot) {
     return {
       attack: Boolean(bot.autoAttackRunning),
-      autobuy: engines ? engines.autobuy.getAutoBuyStatus(bot) : Boolean(bot.autoBuyRunning),
+      autobuy: engines && lazyLoadedEngines.has('autobuy') ? engines.autobuy.getAutoBuyStatus(bot) : Boolean(bot.autoBuyRunning),
       fishing: Boolean(bot.fishingRunning),
       macro: Boolean(bot.macroRunning),
       miner: Boolean(bot.minerRunning)
@@ -918,10 +1027,10 @@ function serializeBot(profile) {
 function stopAllFeatureEngines(bot) {
   if (!bot || !engines) return
   try { engines.attack.stopAttack(bot) } catch (_) {}
-  try { engines.autobuy.stopAutoBuy(bot) } catch (_) {}
+  try { if (lazyLoadedEngines.has('autobuy')) engines.autobuy.stopAutoBuy(bot) } catch (_) {}
   try { engines.fishing.stopFishing(bot) } catch (_) {}
   try { engines.miner.stopMiner(bot) } catch (_) {}
-  try { engines.macro.stopMacro(bot) } catch (_) {}
+  try { if (lazyLoadedEngines.has('macro')) engines.macro.stopMacro(bot) } catch (_) {}
 }
 
 function stopBotManually(entry, { keepEntry = true } = {}) {
@@ -940,6 +1049,7 @@ function stopBotManually(entry, { keepEntry = true } = {}) {
   if (profile) {
     try { engines.stateManager.markManualStop(profile.username) } catch (_) {}
   }
+  try { writeRuntimeHeartbeat() } catch (_) {}
   entry.bot = null
   entry.status = 'DISCONNECTED'
   entry.message = 'Dihentikan manual. Auto reconnect dinonaktifkan (tekan Connect untuk menjalankan lagi).'
@@ -1104,7 +1214,7 @@ async function runConnection(entry, profile) {
     bot.on('messagestr', async message => {
       if (!isCurrentBot()) return
       const text = cleanText(String(message))
-      entry.chatHistory.push({ time: new Date().toISOString(), text })
+      entry.chatHistory.push({ time: logTimestamp(), text })
       if (entry.chatHistory.length > 200) entry.chatHistory.splice(0, entry.chatHistory.length - 200)
       entry.lastChat = text
       pushChatEntry(profile.username, text)
@@ -1224,6 +1334,8 @@ function connectProfile(profile) {
   if (entry.reconnectTimer) { clearTimeout(entry.reconnectTimer); entry.reconnectTimer = null }
   entry.reconnectAttempt = 0
   try { engines.stateManager.clearManualStop(profile.username) } catch (_) {}
+  try { engines.stateManager.setDesiredRunning(profile.username, true) } catch (_) {}
+  try { writeRuntimeHeartbeat() } catch (_) {}
   runConnection(entry, profile).catch(err => {
     entry.status = 'ERROR'
     entry.message = err?.message || 'Gagal memulai koneksi'
@@ -1551,7 +1663,9 @@ const server = http.createServer(async (req, res) => {
         versionPingLoaded: Boolean(minecraftProtocol && typeof minecraftProtocol.ping === 'function'),
         vec3Loaded: Boolean(vec3 && (typeof vec3 === 'function' || typeof vec3.Vec3 === 'function')),
         stage: 'full-features',
-        featuresLoaded: Boolean(engines && engines.attack && engines.autobuy && engines.fishing && engines.macro && engines.miner),
+        // macro/autobuy sengaja tidak diakses di sini: keduanya lazy-load
+        // dan diagnostik tidak boleh memicu pemuatan engine tersembunyi.
+        featuresLoaded: Boolean(engines && engines.attack && engines.fishing && engines.autologin && engines.miner),
         botsTotal: bots.length,
         botsOnline: bots.filter(p => serializeBot(p).online).length,
         minecraftConnected: live.size > 0
@@ -1755,7 +1869,7 @@ try {
 } catch (e) {
   console.error('[BOTDUTA] Gagal memuat engine botduta/:', e.message)
   engines = {
-    stateManager: { getResumeState: () => ({ manualStop: false }), setFeature: () => {}, clearManualStop: () => {}, markManualStop: () => {}, snapshotBot: () => {}, restoreFeatures: () => {} },
+    stateManager: { getResumeState: () => ({ manualStop: false, desiredRunning: false }), setFeature: () => {}, clearManualStop: () => {}, markManualStop: () => {}, snapshotBot: () => {}, restoreFeatures: () => {}, setDesiredRunning: () => {}, getDesiredRunning: () => false },
     autobuy: { getAutoBuyStatus: () => false },
     attack: { getAttackStatus: () => false },
     miner: { startMiner: () => {}, stopMiner: () => {} },
@@ -1764,7 +1878,7 @@ try {
 }
 
 console.log('================================')
-console.log(`         BOTDUTA ANDROID v${APP_VERSION}`)
+console.log(`         DutaCRAFT ANDROID v${APP_VERSION}`)
 console.log('         Engine: BotDUTA v2.13.0 (full features)')
 console.log('================================')
 console.log(`Memuat ${bots.length} profil bot dari ${botsFile}`)
@@ -1772,6 +1886,9 @@ console.log(`Konfigurasi global: ${settingsFile}`)
 console.log(`Data folder: ${dataDir}`)
 
 server.listen(API_PORT, '127.0.0.1', () => {
+  writeRuntimeHeartbeat()
+  setInterval(writeRuntimeHeartbeat, 15000)
+  restoreDesiredBotsOnStartup()
   console.log(`[DutaCRAFT Android] API ready at 127.0.0.1:${API_PORT}; Node ${process.version}; Mineflayer ${mineflayer ? 'loaded' : 'MISSING'}; fitur: AutoLogin, Attack, Fishing, Miner, Macro, AutoBuy+Storage, Reconnect/Resume`)
   if (Object.keys(dependencyErrors).length) console.log('[DutaCRAFT Android] Dependency errors:', JSON.stringify(dependencyErrors))
 })

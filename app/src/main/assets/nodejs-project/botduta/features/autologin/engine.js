@@ -81,14 +81,24 @@ const RESPONSE_TIMEOUT = Math.max(Number(config.responseTimeout) > 0 ? Number(co
 const MOVE_DELAY = Number.isFinite(Number(config.moveDelay)) ? Number(config.moveDelay) : 4000
 const LOAD_DELAY = Number.isFinite(Number(config.loadDelay)) ? Number(config.loadDelay) : 10000
 const RANDOM_MOVE_DELAY = Number.isFinite(Number(config.randomMoveDelay)) ? Number(config.randomMoveDelay) : 1500
+// Delay minimum sebelum SETIAP command autologin dikirim (keputusan user:
+// 2000 ms, tidak boleh 0). Config produksi selalu terisi dari
+// sanitizeSettings di main.js dengan lantai 2000. Field yang absen pada
+// config lama memakai default 2000. Nilai eksplisit dari config hanya
+// dipakai script uji mock untuk mempercepat skenario (override khusus uji,
+// bukan jalur produksi).
+const MIN_COMMAND_DELAY_MS = Number.isFinite(Number(config.minCommandDelayMs))
+  ? Math.max(0, Number(config.minCommandDelayMs))
+  : 2000
 // Probe aktif: jeda sebelum probe pertama, tenggat tunggu balasan per probe,
 // dan jumlah maksimum probe. Nilai config hanya untuk pengujian/penyetelan
 // lanjutan; default di bawah dipakai pada instalasi normal.
-const PROBE_DELAY_MS = Number.isFinite(Number(config.probeDelayMs)) && Number(config.probeDelayMs) >= 0 ? Number(config.probeDelayMs) : 1000
+const PROBE_DELAY_MS = Math.max(MIN_COMMAND_DELAY_MS,
+  Number.isFinite(Number(config.probeDelayMs)) ? Number(config.probeDelayMs) : 0)
 const PROBE_REPLY_TIMEOUT_MS = Number(config.probeReplyTimeoutMs) > 0 ? Number(config.probeReplyTimeoutMs) : 8000
 const PROBE_MAX_ATTEMPTS = Number.isFinite(Number(config.probeMaxAttempts))
   ? Math.min(5, Math.max(1, Math.floor(Number(config.probeMaxAttempts)))) : 3
-const ENGINE_BUILD = 'autologin-r8'
+const ENGINE_BUILD = 'autologin-r9'
 
 // ---------------------------------------------------------------------------
 // Utilitas teks & koneksi
@@ -226,10 +236,36 @@ function templateFor(options, type) {
     : (options.loginCommand || config.loginCommand || '/login {password}')
 }
 
+// Antrean pengiriman command autologin per-bot. Setiap command menunggu
+// MIN_COMMAND_DELAY_MS sebelum benar-benar dikirim, dan antrean menjaga
+// jarak antar-command minimal sama — tidak ada command yang meluncur 0 detik
+// atau berurutan menempel. `canSend` opsional dipakai pemanggil untuk
+// membatalkan pengiriman bila sesi sudah selesai/berpindah fase selama
+// menunggu (mis. finish() dipicu timeout).
+function queueAuthChat(bot, command, canSend = null) {
+  const previous = (bot && bot._botDutaAuthChatQueue) || Promise.resolve()
+  const run = previous.then(async () => {
+    if (!isConnected(bot)) return false
+    if (canSend && !canSend()) return false
+    const lastSentAt = Number(bot._botDutaLastAuthCommandAt)
+    const spacingWaitMs = Number.isFinite(lastSentAt) && lastSentAt > 0
+      ? Math.max(0, MIN_COMMAND_DELAY_MS - (Date.now() - lastSentAt))
+      : 0
+    await delay(Math.max(MIN_COMMAND_DELAY_MS, spacingWaitMs))
+    if (!isConnected(bot)) return false
+    if (canSend && !canSend()) return false
+    bot.chat(command)
+    bot._botDutaLastAuthCommandAt = Date.now()
+    return true
+  })
+  if (bot) bot._botDutaAuthChatQueue = run.catch(() => false)
+  return run
+}
+
 // forcedCount: jumlah pengulangan password yang terdeteksi dari balasan
 // Usage server. Tanpa forcedCount, jumlah {password} pada template dipakai
 // (template tanpa placeholder berarti satu password di belakang kata perintah).
-function sendAuthCommand(bot, options, type, forcedCount = null) {
+async function sendAuthCommand(bot, options, type, forcedCount = null, canSend = null) {
   const password = type === 'register'
     ? (options.registerPassword || options.password)
     : options.password
@@ -237,14 +273,18 @@ function sendAuthCommand(bot, options, type, forcedCount = null) {
 
   const template = templateFor(options, type)
   const templateCount = countTemplatePasswords(template)
+  let command
   if (templateCount > 0 && (forcedCount == null || forcedCount === templateCount)) {
-    bot.chat(buildCommand(template, password, options.username))
+    command = buildCommand(template, password, options.username)
   } else {
     const count = Math.max(1, forcedCount != null ? forcedCount : templateCount)
     const word = commandWordOf(template, type === 'register' ? '/register' : '/login')
-    bot.chat(`${word} ${Array(count).fill(password).join(' ')}`)
+    command = `${word} ${Array(count).fill(password).join(' ')}`
   }
+  const sent = await queueAuthChat(bot, command, canSend)
+  if (!sent) throw new Error(`Bot terputus sebelum perintah ${type} dikirim.`)
   console.log(`[AUTOLOGIN] ${options.username}: perintah ${type.toUpperCase()} dikirim.`)
+  return true
 }
 
 // Hitung placeholder argumen pada teks Usage setelah kata perintah, misalnya
@@ -420,7 +460,7 @@ function authenticate(bot, options) {
     // satu kali sebagai percobaan akhir.
     const armLoginTimeout = () => {
       clearTimeout(timer)
-      timer = setTimeout(() => {
+      timer = setTimeout(async () => {
         if (finished) return
         if (!isConnected(bot)) return finish(false, phase, 'Bot terputus.')
         if (phase !== 'logging_in') return
@@ -431,30 +471,47 @@ function authenticate(bot, options) {
         awaitingLoginConfirmation = true
         loginConfirmationBuffer = ''
         console.warn(`[AUTOLOGIN] ${username}: indikator sukses LOGIN belum diterima; memeriksa ulang status sesi dengan probe "${probeWord}".`)
-        try { bot.chat(probeWord) } catch (err) { return finish(false, phase, err.message) }
+        let probeSent = false
+        try {
+          probeSent = await queueAuthChat(bot, probeWord, () => !finished && phase === 'logging_in')
+        } catch (err) { return finish(false, phase, err.message) }
+        if (finished || phase !== 'logging_in') return
+        if (!probeSent) {
+          if (!isConnected(bot)) return finish(false, phase, 'Bot terputus.')
+          return
+        }
         clearTimeout(timer)
-        timer = setTimeout(() => {
+        timer = setTimeout(async () => {
           if (finished) return
           if (!isConnected(bot)) return finish(false, phase, 'Bot terputus.')
           if (phase !== 'logging_in') return
           awaitingLoginConfirmation = false
           console.warn(`[AUTOLOGIN] ${username}: probe konfirmasi tidak dibalas; mengirim ulang LOGIN satu kali.`)
-          try { sendAuthCommand(bot, options, 'login', loginSendCount || null) } catch (err) { return finish(false, phase, err.message) }
+          try {
+            await sendAuthCommand(bot, options, 'login', loginSendCount || null, () => !finished && phase === 'logging_in')
+          } catch (err) { return finish(false, phase, err.message) }
+          if (finished || phase !== 'logging_in') return
           armTimeout(RESPONSE_TIMEOUT, 'Tidak menerima indikator autentikasi berhasil setelah /login.')
         }, Math.max(PROBE_REPLY_TIMEOUT_MS, 3000))
       }, RESPONSE_TIMEOUT)
     }
 
-    function sendProbe() {
+    async function sendProbe() {
       if (finished || probeDone || phase !== 'detecting') return
       if (!isConnected(bot)) return finish(false, phase, 'Bot terputus.')
       probeAttempts++
+      let sent = false
       try {
-        bot.chat(probeWord)
-        console.log(`[AUTOLOGIN] ${username}: probe status akun (${probeAttempts}/${PROBE_MAX_ATTEMPTS}): mengirim "${probeWord}" tanpa password.`)
+        sent = await queueAuthChat(bot, probeWord, () => !finished && !probeDone && phase === 'detecting')
       } catch (err) {
         return finish(false, phase, err.message)
       }
+      if (finished || probeDone || phase !== 'detecting') return
+      if (!sent) {
+        if (!isConnected(bot)) return finish(false, phase, 'Bot terputus.')
+        return
+      }
+      console.log(`[AUTOLOGIN] ${username}: probe status akun (${probeAttempts}/${PROBE_MAX_ATTEMPTS}): mengirim "${probeWord}" tanpa password.`)
       probeTimer = setTimeout(() => {
         if (finished || probeDone || phase !== 'detecting') return
         if (probeAttempts < PROBE_MAX_ATTEMPTS) {
@@ -469,7 +526,7 @@ function authenticate(bot, options) {
 
     const clampedCount = count => Math.min(3, Math.max(1, count))
 
-    const processText = (rawText, source) => {
+    const processText = async (rawText, source) => {
       if (finished || !rawText) return
       if (!isConnected(bot)) return finish(false, phase, 'Bot terputus.')
 
@@ -511,7 +568,7 @@ function authenticate(bot, options) {
             phase = 'logging_in'
             loginSendCount = loginTemplateCount || 1
             console.log(`[AUTOLOGIN] ${username}: probe: akun sudah terdaftar, mengirim LOGIN.`)
-            sendAuthCommand(bot, options, 'login')
+            await sendAuthCommand(bot, options, 'login', null, () => !finished && phase === 'logging_in')
             armLoginTimeout()
             return
           }
@@ -522,7 +579,7 @@ function authenticate(bot, options) {
             phase = 'registering'
             registerSendCount = clampedCount(usage.count > 0 ? usage.count : (registerTemplateCount || 1))
             console.log(`[AUTOLOGIN] ${username}: probe: balasan Usage menunjukkan register perlu ${registerSendCount} password, mengirim REGISTER.`)
-            sendAuthCommand(bot, options, 'register', registerSendCount)
+            await sendAuthCommand(bot, options, 'register', registerSendCount, () => !finished && phase === 'registering')
             armTimeout(RESPONSE_TIMEOUT, 'Tidak menerima indikator autentikasi berhasil setelah /register.')
             return
           }
@@ -536,7 +593,7 @@ function authenticate(bot, options) {
             phase = 'logging_in'
             loginSendCount = loginTemplateCount || 1
             console.log(`[AUTOLOGIN] ${username}: akun sudah terdaftar, mengirim LOGIN.`)
-            sendAuthCommand(bot, options, 'login')
+            await sendAuthCommand(bot, options, 'login', null, () => !finished && phase === 'logging_in')
             armLoginTimeout()
             return
           }
@@ -547,7 +604,7 @@ function authenticate(bot, options) {
               registerRetries++
               registerSendCount = wanted
               console.log(`[AUTOLOGIN] ${username}: server membalas Usage lagi, register diulang dengan ${wanted} password.`)
-              sendAuthCommand(bot, options, 'register', wanted)
+              await sendAuthCommand(bot, options, 'register', wanted, () => !finished && phase === 'registering')
               armTimeout(RESPONSE_TIMEOUT, 'Tidak menerima indikator autentikasi berhasil setelah /register.')
               return
             }
@@ -565,7 +622,7 @@ function authenticate(bot, options) {
           if (awaitingLoginConfirmation && (hasAlreadyRegistered(loginConfirmationBuffer) || usageInfo(loginConfirmationBuffer, probeWord))) {
             awaitingLoginConfirmation = false
             console.log(`[AUTOLOGIN] ${username}: probe konfirmasi: sesi belum terkonfirmasi, mengirim ulang LOGIN.`)
-            sendAuthCommand(bot, options, 'login', loginSendCount || null)
+            await sendAuthCommand(bot, options, 'login', loginSendCount || null, () => !finished && phase === 'logging_in')
             armTimeout(RESPONSE_TIMEOUT, 'Tidak menerima indikator autentikasi berhasil setelah /login.')
             return
           }
@@ -576,7 +633,7 @@ function authenticate(bot, options) {
               loginRetries++
               loginSendCount = wanted
               console.log(`[AUTOLOGIN] ${username}: server membalas Usage untuk login, login diulang dengan ${wanted} password.`)
-              sendAuthCommand(bot, options, 'login', wanted)
+              await sendAuthCommand(bot, options, 'login', wanted, () => !finished && phase === 'logging_in')
               armLoginTimeout()
               return
             }
@@ -596,7 +653,7 @@ function authenticate(bot, options) {
         if (asksLogin && phase === 'detecting') {
           phase = 'logging_in'
           loginSendCount = loginTemplateCount || 1
-          sendAuthCommand(bot, options, 'login')
+          await sendAuthCommand(bot, options, 'login', null, () => !finished && phase === 'logging_in')
           armLoginTimeout()
           return
         }
@@ -604,7 +661,7 @@ function authenticate(bot, options) {
         if (asksRegister && phase === 'detecting') {
           phase = 'registering'
           registerSendCount = registerTemplateCount || 1
-          sendAuthCommand(bot, options, 'register')
+          await sendAuthCommand(bot, options, 'register', null, () => !finished && phase === 'registering')
           armTimeout(RESPONSE_TIMEOUT, 'Tidak menerima indikator autentikasi berhasil setelah /register.')
         }
       } catch (err) {
@@ -617,23 +674,35 @@ function authenticate(bot, options) {
       return
     }
 
-    detachHandlers = attachHandlers(bot, client, processText, name => {
+    // Teks diproses berurutan: processText kini async karena pengiriman
+    // command menunggu delay minimum. Tanpa antrean ini, teks yang datang
+    // selama menunggu bisa menyela dan mengirim command ganda.
+    let textChain = Promise.resolve()
+    const enqueueProcessText = (rawText, source) => {
+      const run = textChain.then(() => processText(rawText, source))
+      textChain = run.catch(() => {})
+      return textChain
+    }
+
+    detachHandlers = attachHandlers(bot, client, (rawText, source) => { enqueueProcessText(rawText, source) }, name => {
       if (name) packetCounts[name] = (packetCounts[name] || 0) + 1
     })
 
     // Putar ulang pesan yang tiba sebelum spawn (prompt login server sering
     // dikirim saat join, sebelum event spawn Mineflayer).
     const earlyTexts = Array.isArray(bot._botDutaEarlyTexts) ? bot._botDutaEarlyTexts.splice(0) : []
-    for (const entry of earlyTexts) {
-      if (finished) break
-      processText(entry && entry.text !== undefined ? entry.text : entry, (entry && entry.source) || 'awal')
-    }
-    if (!finished && phase === 'detecting') {
-      armTimeout(PROMPT_TIMEOUT, 'Tidak ada permintaan autentikasi.')
-      // Probe dijadwalkan setelah replay: prompt pasif yang sudah tertangkap
-      // dari buffer membuat probe tidak perlu dikirim sama sekali.
-      probeTimer = setTimeout(sendProbe, PROBE_DELAY_MS)
-    }
+    ;(async () => {
+      for (const entry of earlyTexts) {
+        if (finished) break
+        await enqueueProcessText(entry && entry.text !== undefined ? entry.text : entry, (entry && entry.source) || 'awal')
+      }
+      if (!finished && phase === 'detecting') {
+        armTimeout(PROMPT_TIMEOUT, 'Tidak ada permintaan autentikasi.')
+        // Probe dijadwalkan setelah replay: prompt pasif yang sudah tertangkap
+        // dari buffer membuat probe tidak perlu dikirim sama sekali.
+        probeTimer = setTimeout(sendProbe, PROBE_DELAY_MS)
+      }
+    })()
   })
 }
 
@@ -681,8 +750,9 @@ function installLateAuthWatcher(bot, options) {
           targetResent = true
           await delay(MOVE_DELAY + Math.floor(Math.random() * RANDOM_MOVE_DELAY))
           if (!isConnected(bot)) return cleanup()
+          const resent = await queueAuthChat(bot, options.targetServer, () => !done)
+          if (!resent) return cleanup()
           console.log(`[AUTOLOGIN] ${username}: mengirim ulang perintah pindah server: ${options.targetServer}`)
-          bot.chat(options.targetServer)
         }
         return cleanup()
       }
@@ -699,7 +769,7 @@ function installLateAuthWatcher(bot, options) {
             lastCount = wanted
             registerSentAt = Date.now()
             console.log(`[AUTOLOGIN] ${username}: server membalas Usage lagi, register susulan diulang dengan ${wanted} password.`)
-            sendAuthCommand(bot, options, 'register', wanted)
+            await sendAuthCommand(bot, options, 'register', wanted, () => !done)
             return
           }
         }
@@ -710,7 +780,7 @@ function installLateAuthWatcher(bot, options) {
         lastType = 'login'
         lastCount = loginTemplateCount
         console.log(`[AUTOLOGIN] ${username}: akun sudah terdaftar, mengirim LOGIN susulan.`)
-        sendAuthCommand(bot, options, 'login')
+        await sendAuthCommand(bot, options, 'login', null, () => !done)
         return
       }
       const now = Date.now()
@@ -720,7 +790,7 @@ function installLateAuthWatcher(bot, options) {
         lastType = 'login'
         lastCount = loginTemplateCount
         console.log(`[AUTOLOGIN] ${username}: prompt login terdeteksi belakangan, mengirim perintah LOGIN.`)
-        sendAuthCommand(bot, options, 'login')
+        await sendAuthCommand(bot, options, 'login', null, () => !done)
         return
       }
       if (matchesAny(searchable, REGISTER_PROMPT_PATTERNS) && now - registerSentAt > 30000 && registerAttempts < 6) {
@@ -729,7 +799,7 @@ function installLateAuthWatcher(bot, options) {
         lastType = 'register'
         lastCount = registerTemplateCount
         console.log(`[AUTOLOGIN] ${username}: prompt register terdeteksi belakangan, mengirim perintah REGISTER.`)
-        sendAuthCommand(bot, options, 'register')
+        await sendAuthCommand(bot, options, 'register', null, () => !done)
       }
     } catch (err) {
       console.warn(`[AUTOLOGIN] ${username}: login susulan gagal: ${err.message}`)
@@ -738,7 +808,14 @@ function installLateAuthWatcher(bot, options) {
   }
 
   if (!isConnected(bot)) return cleanup
-  detachHandlers = attachHandlers(bot, bot._client, (rawText, source) => { handle(rawText, source) })
+  // Serialisasi handle: pengiriman kini menunggu delay minimum, jadi teks
+  // berikutnya tidak boleh menyela pengiriman yang sedang menunggu.
+  let handleChain = Promise.resolve()
+  detachHandlers = attachHandlers(bot, bot._client, (rawText, source) => {
+    const run = handleChain.then(() => handle(rawText, source))
+    handleChain = run.catch(() => {})
+    return handleChain
+  })
   bot.once('end', cleanup)
   return cleanup
 }
@@ -761,8 +838,9 @@ async function runJoinSequence(bot, options) {
   if (options.targetServer) {
     await delay(MOVE_DELAY + Math.floor(Math.random() * RANDOM_MOVE_DELAY))
     if (!isConnected(bot)) return
+    const sent = await queueAuthChat(bot, options.targetServer)
+    if (!sent) return
     console.log(`[AUTOLOGIN] ${options.username}: mengirim perintah pindah server: ${options.targetServer}`)
-    bot.chat(options.targetServer)
     await sendWebhook('🌍 Move', `Bot: ${options.username}\\nTarget: ${options.targetServer}`)
   }
   await delay(LOAD_DELAY)
@@ -786,5 +864,7 @@ module.exports = {
   usageInfo,
   countUsagePlaceholders,
   sendAuthCommand,
+  queueAuthChat,
+  MIN_COMMAND_DELAY_MS,
   ENGINE_BUILD
 }

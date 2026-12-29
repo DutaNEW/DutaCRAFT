@@ -90,16 +90,25 @@ input:focus,select:focus,textarea:focus{border-color:var(--blue)!important;outli
 .dd-opt .dd-check{flex:none;color:var(--green);font-weight:900;opacity:0}
 .dd-opt.sel .dd-check{opacity:1}
 .dd-opt:disabled{opacity:.45;cursor:default}
-.toolbar{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center}
+.toolbar{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:stretch}
 .toolbar .ctl{flex:1 1 150px;width:auto}
-.toolbar .checkrow{margin:0;min-height:44px}
-.cmdrow{display:flex;gap:8px}
+.toolbar .checkrow{margin:0;min-height:48px;height:48px}
+.toolbar .btn{flex:1 1 140px}
+.cmdrow{display:flex;gap:8px;align-items:stretch}
 .cmdrow .ctl{flex:1;width:auto;min-width:0}
 .chatrow{display:flex;gap:8px;flex-wrap:wrap}
 .chatrow .ctl{flex:1 1 150px;width:auto}
 .chatrow #chatInput{flex:2 1 180px}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.row>*,.row3>*{min-width:0}
 .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.row .field label{display:flex;align-items:flex-end;min-height:31px}
+.row3 .field label{display:flex;align-items:flex-end;min-height:47px}
+@supports (grid-template-rows:subgrid){
+.row,.row3{row-gap:0}
+.row .field,.row3 .field{display:grid;grid-template-rows:subgrid;grid-row:span 3}
+.row .field label,.row3 .field label{min-height:0}
+}
+.row .field .hint,.row3 .field .hint{min-height:18px}
 .config-card{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:14px;margin-bottom:11px}
 .config-card h3{font-size:13px;margin:0 0 4px}.config-card>p{font-size:11px;color:var(--muted);margin:0 0 6px;line-height:1.5}
 .notice{font-size:12px;line-height:1.55;color:#2F4A2E;background:#E6F3DA;border:1px solid #AACFA0;border-radius:12px;padding:12px;margin-top:15px;white-space:pre-wrap;word-break:break-word}
@@ -121,10 +130,11 @@ input:focus,select:focus,textarea:focus{border-color:var(--blue)!important;outli
 .logtabs .btn{flex:1}
 .logtabs .btn.active{background:var(--blue);border-color:var(--blue);color:#071321;font-weight:800}
 .log-panel[hidden]{display:none!important}
-.quickrow{display:flex;gap:7px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;margin:10px 0;scrollbar-width:none}
+.quickrow{display:flex;gap:7px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;margin:10px 0;scrollbar-width:none;-webkit-mask-image:linear-gradient(to right,#000 94%,transparent);mask-image:linear-gradient(to right,#000 94%,transparent)}
 .quickrow::-webkit-scrollbar{display:none}
 .quickrow .btn{font-family:ui-monospace,Menlo,monospace;font-size:12px;padding:8px 14px;flex:0 0 auto;min-height:44px}
 details.config-card summary{cursor:pointer;font-size:13px;font-weight:700}
+details.config-card.log-panel{margin-top:16px}
 .empty{text-align:center;color:var(--muted);padding:22px 14px;font-size:12px;line-height:1.6}
 
 /* Tema hijau pixel */
@@ -147,7 +157,7 @@ details.config-card summary{cursor:pointer;font-size:13px;font-weight:700}
 <body>
 <main class="app">
 <header class="top">
-  <div class="brand"><div class="logo"><svg width="42" height="42" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="1" height="1" fill="#63BE45"/><rect x="1" y="0" width="1" height="1" fill="#63BE45"/><rect x="2" y="0" width="1" height="1" fill="#4DAF36"/><rect x="3" y="0" width="1" height="1" fill="#4DAF36"/><rect x="4" y="0" width="1" height="1" fill="#6CC451"/><rect x="5" y="0" width="1" height="1" fill="#6CC451"/><rect x="6" y="0" width="1" height="1" fill="#57B53E"/><rect x="7" y="0" width="1" height="1" fill="#57B53E"/><rect x="0" y="1" width="1" height="1" fill="#63BE45"/><rect x="1" y="1" width="1" height="1" fill="#63BE45"/><rect x="2" y="1" width="1" height="1" fill="#4DAF36"/><rect x="3" y="1" width="1" height="1" fill="#4DAF36"/><rect x="4" y="1" width="1" height="1" fill="#6CC451"/><rect x="5" y="1" width="1" height="1" fill="#6CC451"/><rect x="6" y="1" width="1" height="1" fill="#57B53E"/><rect x="7" y="1" width="1" height="1" fill="#57B53E"/><rect x="0" y="2" width="1" height="1" fill="#57B53E"/><rect x="1" y="2" width="1" height="1" fill="#13260E"/><rect x="2" y="2" width="1" height="1" fill="#13260E"/><rect x="3" y="2" width="1" height="1" fill="#63BE45"/><rect x="4" y="2" width="1" height="1" fill="#4DAF36"/><rect x="5" y="2" width="1" height="1" fill="#13260E"/><rect x="6" y="2" width="1" height="1" fill="#13260E"/><rect x="7" y="2" width="1" height="1" fill="#6CC451"/><rect x="0" y="3" width="1" height="1" fill="#57B53E"/><rect x="1" y="3" width="1" height="1" fill="#13260E"/><rect x="2" y="3" width="1" height="1" fill="#13260E"/><rect x="3" y="3" width="1" height="1" fill="#13260E"/><rect x="4" y="3" width="1" height="1" fill="#13260E"/><rect x="5" y="3" width="1" height="1" fill="#13260E"/><rect x="6" y="3" width="1" height="1" fill="#13260E"/><rect x="7" y="3" width="1" height="1" fill="#6CC451"/><rect x="0" y="4" width="1" height="1" fill="#6CC451"/><rect x="1" y="4" width="1" height="1" fill="#6CC451"/><rect x="2" y="4" width="1" height="1" fill="#57B53E"/><rect x="3" y="4" width="1" height="1" fill="#13260E"/><rect x="4" y="4" width="1" height="1" fill="#13260E"/><rect x="5" y="4" width="1" height="1" fill="#63BE45"/><rect x="6" y="4" width="1" height="1" fill="#4DAF36"/><rect x="7" y="4" width="1" height="1" fill="#4DAF36"/><rect x="0" y="5" width="1" height="1" fill="#6CC451"/><rect x="1" y="5" width="1" height="1" fill="#6CC451"/><rect x="2" y="5" width="1" height="1" fill="#13260E"/><rect x="3" y="5" width="1" height="1" fill="#13260E"/><rect x="4" y="5" width="1" height="1" fill="#13260E"/><rect x="5" y="5" width="1" height="1" fill="#13260E"/><rect x="6" y="5" width="1" height="1" fill="#4DAF36"/><rect x="7" y="5" width="1" height="1" fill="#4DAF36"/><rect x="0" y="6" width="1" height="1" fill="#4DAF36"/><rect x="1" y="6" width="1" height="1" fill="#4DAF36"/><rect x="2" y="6" width="1" height="1" fill="#13260E"/><rect x="3" y="6" width="1" height="1" fill="#6CC451"/><rect x="4" y="6" width="1" height="1" fill="#57B53E"/><rect x="5" y="6" width="1" height="1" fill="#13260E"/><rect x="6" y="6" width="1" height="1" fill="#63BE45"/><rect x="7" y="6" width="1" height="1" fill="#63BE45"/><rect x="0" y="7" width="1" height="1" fill="#4DAF36"/><rect x="1" y="7" width="1" height="1" fill="#4DAF36"/><rect x="2" y="7" width="1" height="1" fill="#6CC451"/><rect x="3" y="7" width="1" height="1" fill="#6CC451"/><rect x="4" y="7" width="1" height="1" fill="#57B53E"/><rect x="5" y="7" width="1" height="1" fill="#57B53E"/><rect x="6" y="7" width="1" height="1" fill="#63BE45"/><rect x="7" y="7" width="1" height="1" fill="#63BE45"/></svg></div><div><b>DutaCRAFT</b><small>BOT MINECRAFT ANDROID · v0.4.2</small></div></div>
+  <div class="brand"><div class="logo"><svg width="42" height="42" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="1" height="1" fill="#63BE45"/><rect x="1" y="0" width="1" height="1" fill="#63BE45"/><rect x="2" y="0" width="1" height="1" fill="#4DAF36"/><rect x="3" y="0" width="1" height="1" fill="#4DAF36"/><rect x="4" y="0" width="1" height="1" fill="#6CC451"/><rect x="5" y="0" width="1" height="1" fill="#6CC451"/><rect x="6" y="0" width="1" height="1" fill="#57B53E"/><rect x="7" y="0" width="1" height="1" fill="#57B53E"/><rect x="0" y="1" width="1" height="1" fill="#63BE45"/><rect x="1" y="1" width="1" height="1" fill="#63BE45"/><rect x="2" y="1" width="1" height="1" fill="#4DAF36"/><rect x="3" y="1" width="1" height="1" fill="#4DAF36"/><rect x="4" y="1" width="1" height="1" fill="#6CC451"/><rect x="5" y="1" width="1" height="1" fill="#6CC451"/><rect x="6" y="1" width="1" height="1" fill="#57B53E"/><rect x="7" y="1" width="1" height="1" fill="#57B53E"/><rect x="0" y="2" width="1" height="1" fill="#57B53E"/><rect x="1" y="2" width="1" height="1" fill="#13260E"/><rect x="2" y="2" width="1" height="1" fill="#13260E"/><rect x="3" y="2" width="1" height="1" fill="#63BE45"/><rect x="4" y="2" width="1" height="1" fill="#4DAF36"/><rect x="5" y="2" width="1" height="1" fill="#13260E"/><rect x="6" y="2" width="1" height="1" fill="#13260E"/><rect x="7" y="2" width="1" height="1" fill="#6CC451"/><rect x="0" y="3" width="1" height="1" fill="#57B53E"/><rect x="1" y="3" width="1" height="1" fill="#13260E"/><rect x="2" y="3" width="1" height="1" fill="#13260E"/><rect x="3" y="3" width="1" height="1" fill="#13260E"/><rect x="4" y="3" width="1" height="1" fill="#13260E"/><rect x="5" y="3" width="1" height="1" fill="#13260E"/><rect x="6" y="3" width="1" height="1" fill="#13260E"/><rect x="7" y="3" width="1" height="1" fill="#6CC451"/><rect x="0" y="4" width="1" height="1" fill="#6CC451"/><rect x="1" y="4" width="1" height="1" fill="#6CC451"/><rect x="2" y="4" width="1" height="1" fill="#57B53E"/><rect x="3" y="4" width="1" height="1" fill="#13260E"/><rect x="4" y="4" width="1" height="1" fill="#13260E"/><rect x="5" y="4" width="1" height="1" fill="#63BE45"/><rect x="6" y="4" width="1" height="1" fill="#4DAF36"/><rect x="7" y="4" width="1" height="1" fill="#4DAF36"/><rect x="0" y="5" width="1" height="1" fill="#6CC451"/><rect x="1" y="5" width="1" height="1" fill="#6CC451"/><rect x="2" y="5" width="1" height="1" fill="#13260E"/><rect x="3" y="5" width="1" height="1" fill="#13260E"/><rect x="4" y="5" width="1" height="1" fill="#13260E"/><rect x="5" y="5" width="1" height="1" fill="#13260E"/><rect x="6" y="5" width="1" height="1" fill="#4DAF36"/><rect x="7" y="5" width="1" height="1" fill="#4DAF36"/><rect x="0" y="6" width="1" height="1" fill="#4DAF36"/><rect x="1" y="6" width="1" height="1" fill="#4DAF36"/><rect x="2" y="6" width="1" height="1" fill="#13260E"/><rect x="3" y="6" width="1" height="1" fill="#6CC451"/><rect x="4" y="6" width="1" height="1" fill="#57B53E"/><rect x="5" y="6" width="1" height="1" fill="#13260E"/><rect x="6" y="6" width="1" height="1" fill="#63BE45"/><rect x="7" y="6" width="1" height="1" fill="#63BE45"/><rect x="0" y="7" width="1" height="1" fill="#4DAF36"/><rect x="1" y="7" width="1" height="1" fill="#4DAF36"/><rect x="2" y="7" width="1" height="1" fill="#6CC451"/><rect x="3" y="7" width="1" height="1" fill="#6CC451"/><rect x="4" y="7" width="1" height="1" fill="#57B53E"/><rect x="5" y="7" width="1" height="1" fill="#57B53E"/><rect x="6" y="7" width="1" height="1" fill="#63BE45"/><rect x="7" y="7" width="1" height="1" fill="#63BE45"/></svg></div><div><b>DutaCRAFT</b><small>BOT MINECRAFT ANDROID · v0.4.3</small></div></div>
   <button class="avatar" onclick="toast('DutaCRAFT di HP kamu')">DC</button>
 </header>
 
@@ -296,7 +306,7 @@ details.config-card summary{cursor:pointer;font-size:13px;font-weight:700}
     <button class="btn" onclick="runQuick('mcstop all')">mcstop all</button>
     <button class="btn" onclick="runQuick('start all')">start all</button>
   </div>
-  <div class="cmdrow"><input id="consoleInput" class="ctl" aria-label="Perintah log" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Tulis perintah di sini. Contoh: fish DutaNEKO"
+  <div class="cmdrow"><input id="consoleInput" class="ctl" aria-label="Perintah log" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Tulis perintah di sini…"
       onkeydown="if(event.key==='Enter'){sendConsoleCommand()}">
     <button class="btn primary" style="padding:12px 16px" onclick="sendConsoleCommand()">Kirim</button>
   </div>
@@ -1130,7 +1140,7 @@ async function saveGlobalSettings(){
   }catch(e){toast('Gagal menyimpan config: '+e.message)}
 }
 async function resetGlobalSettings(){
-  if(!confirm('Kembalikan SEMUA konfigurasi ke default DutaCRAFT v0.4.2? Profil bot tidak ikut terhapus.'))return;
+  if(!confirm('Kembalikan SEMUA konfigurasi ke default DutaCRAFT v0.4.3? Profil bot tidak ikut terhapus.'))return;
   try{
     const d=await api('/settings/reset',{method:'POST',body:JSON.stringify({})});
     settingsCache=d.settings;

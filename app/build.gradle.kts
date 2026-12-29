@@ -10,14 +10,13 @@ android {
         applicationId = "site.serbatools.botduta"
         minSdk = 24
         targetSdk = 35
-        versionCode = 57
-        versionName = "0.4.2"
+        versionCode = 64
+        versionName = "0.4.3"
         // CATATAN: abiFilters SENGAJA tidak dipakai di sini. Mulai split APK
-        // per-ABI (blok splits di bawah), abiFilters yang terdeteksi AGP
-        // sebagai konflik dengan filter splits: "Conflicting configuration:
+        // per-ABI (blok splits di bawah), abiFilters terdeteksi AGP sebagai
+        // konflik dengan filter splits: "Conflicting configuration:
         // 'arm64-v8a,x86_64' in ndk abiFilters cannot be present when splits
-        // abi filters are set". Daftar ABI sekarang ditentukan oleh
-        // splits.abi.include().
+        // abi filters are set". Daftar ABI ditentukan splits.abi.include().
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++20"
@@ -65,7 +64,7 @@ android {
     // Split per-ABI: libnode.so ~94MB per arsitektur. Tanpa split, satu APK
     // universal memuat arm64-v8a DAN x86_64 sekaligus (~200MB). Dengan
     // split, HP arm64 hanya mengunduh APK arm64-v8a; x86_64 tetap dibuat
-    // terpisah khusus untuk emulator smoke test di CI.
+    // terpisah untuk emulator/dev.
     splits {
         abi {
             isEnable = true

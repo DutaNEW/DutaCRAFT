@@ -5,6 +5,7 @@ module.exports = {
   "moveDelay": 4000,
   "loadDelay": 10000,
   "randomMoveDelay": 1500,
+  "minCommandDelayMs": 2000,
   "registerCommand": "/register {password}",
   "loginCommand": "/login {password}",
   "registerPromptPatterns": [

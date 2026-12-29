@@ -10,6 +10,7 @@
 'use strict'
 
 const assert = require('assert')
+const { execFileSync } = require('child_process')
 const { EventEmitter } = require('events')
 
 const configPath = require.resolve('../botduta/features/autologin/config')
@@ -23,6 +24,9 @@ require.cache[configPath] = {
     moveDelay: 10,
     loadDelay: 10,
     randomMoveDelay: 0,
+    // Override khusus uji mock agar skenario lama tetap cepat. Jalur produksi
+    // memakai default engine 2000 ms (dibuktikan P16 di subprocess).
+    minCommandDelayMs: 0,
     probeDelayMs: 10,
     probeReplyTimeoutMs: 250,
     probeMaxAttempts: 3,
@@ -53,7 +57,9 @@ const base = {
   registerPassword: 'rahasia',
   targetServer: '/server anarchy'
 }
-const tick = () => new Promise(resolve => setImmediate(resolve))
+// tick menunggu sedikit lebih lama dari setImmediate: pengiriman command
+// kini melewati antrean async (delay 0 pada override uji tetap lewat timer).
+const tick = () => new Promise(resolve => setTimeout(resolve, 15))
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 const nbtText = text => ({
   type: 'compound',
@@ -175,6 +181,7 @@ async function main() {
   const b9 = mockBot('MasMinyok')
   const p9 = engine.runJoinSequence(b9, base)
   b9._client.emit('packet', { name: { text: 'Silakan login dengan password Anda' } }, { name: 'boss_bar' })
+  await tick()
   assert.deepStrictEqual(b9.chats, ['/login rahasia'])
   b9.emit('messagestr', 'Berhasil login')
   await p9
@@ -187,6 +194,7 @@ async function main() {
     { text: 'to the server!', source: 'chat-awal' }
   ]
   const p10 = engine.runJoinSequence(b10, base)
+  await tick()
   assert.deepStrictEqual(b10.chats, ['/register rahasia'])
   b10.emit('messagestr', 'You are now registered!')
   await p10
@@ -254,6 +262,42 @@ async function main() {
   await p15
   assert.deepStrictEqual(b15.chats, ['/register', '/login rahasia', '/server anarchy'])
   console.log('PASS P15 LOGIN -> Logged in! -> lanjut target')
+
+  // -- P16: default produksi — SEMUA command menunggu >= ~2000 ms ------------
+  // Subprocess dengan config tanpa minCommandDelayMs (default engine 2000)
+  // tetapi delay lain dikecilkan agar uji tidak menunggu belasan detik.
+  const enginePath = require.resolve('../botduta/features/autologin/engine')
+  const childCode = `
+const { EventEmitter } = require('events')
+const path = require('path')
+const enginePath = process.argv[1]
+const configPath = require.resolve(path.join(path.dirname(enginePath), 'config'))
+require.cache[configPath] = { id: configPath, filename: configPath, loaded: true, exports: { promptDetectionTimeout: 30000, responseTimeout: 30000, moveDelay: 10, loadDelay: 10, randomMoveDelay: 0, registerCommand: '/register {password}', loginCommand: '/login {password}', registerPromptPatterns: [], loginPromptPatterns: [], successPatterns: [] } }
+const engine = require(enginePath)
+const bot = new EventEmitter()
+bot.username = 'MasMinyok'
+bot._client = new EventEmitter()
+bot._client.ended = false
+bot._botDutaEarlyTexts = [{ text: 'Please LOGIN', source: 'awal' }]
+const t0 = Date.now()
+const events = []
+bot.chat = m => events.push({ t: Date.now() - t0, m })
+;(async () => {
+  const p = engine.runJoinSequence(bot, { username: 'MasMinyok', password: 'rahasia', registerPassword: 'rahasia', targetServer: '/server anarchy' })
+  const iv = setInterval(() => { if (events.some(e => e.m.includes('/login'))) { clearInterval(iv); bot.emit('messagestr', 'Login sukses') } }, 25)
+  await p
+  console.log('RESULT_JSON:' + JSON.stringify(events))
+})().catch(e => { console.error(e); process.exit(1) })
+`
+  const childOut = execFileSync(process.execPath, ['-e', childCode, enginePath], { encoding: 'utf8', timeout: 60000 })
+  const resultLine = childOut.split('\n').find(line => line.startsWith('RESULT_JSON:'))
+  assert.ok(resultLine, 'P16: baris RESULT_JSON tidak ditemukan di output subprocess')
+  const timedChats = JSON.parse(resultLine.slice('RESULT_JSON:'.length))
+  assert.deepStrictEqual(timedChats.map(entry => entry.m), ['/login rahasia', '/server anarchy'])
+  assert.ok(timedChats[0].t >= 1800, `P16: LOGIN pertama terkirim setelah ${timedChats[0].t} ms (harusnya >= ~2000 ms)`)
+  assert.ok(timedChats[1].t - timedChats[0].t >= 1800, `P16: jarak LOGIN -> /server hanya ${timedChats[1].t - timedChats[0].t} ms (harusnya >= ~2000 ms)`)
+  console.log('PASS P16 default produksi: semua command menunggu >= ~2000 ms')
+
 
   console.log('\nALL PASS')
 }

@@ -26,6 +26,7 @@ import androidx.core.view.WindowInsetsCompat
 class MainActivity : Activity() {
 
     private var apiToken: String = ""
+    private var webView: WebView? = null
 
     @Suppress("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,6 +89,7 @@ class MainActivity : Activity() {
             loadUrl("file:///android_asset/index.html")
         }
         setContentView(webView)
+        this.webView = webView
         // Android 15 (targetSdk 35) menerapkan edge-to-edge secara paksa:
         // beri WebView padding sebesar system bars agar konten tidak
         // tertutup status bar / navigation bar.
@@ -98,6 +100,7 @@ class MainActivity : Activity() {
         }
         startRuntimeService()
     }
+
 
     private fun startRuntimeService() {
         val intent = Intent(this, BotRuntimeService::class.java)
@@ -115,6 +118,19 @@ class MainActivity : Activity() {
         ) {
             ActivityCompat.requestPermissions(this, arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3201)
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Jeda hanya UI WebView (timer/render halaman). Service Node adalah
+        // proses terpisah yang tidak terpengaruh; polling log UI lanjut
+        // tertangkap otomatis saat resume lewat query `since`.
+        webView?.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        webView?.onResume()
     }
 
     @Deprecated("Deprecated in Java")

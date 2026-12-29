@@ -2,18 +2,23 @@ package site.serbatools.botduta
 
 import android.app.Notification
 import android.app.NotificationChannel
+import android.app.ActivityManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.net.wifi.WifiManager
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
 import java.io.File
 import java.security.SecureRandom
 import java.util.zip.ZipFile
@@ -42,6 +47,8 @@ class BotRuntimeService : Service() {
         private const val NOTIFICATION_ID = 3210
         private const val WAKE_LOCK_TIMEOUT_MS = 35L * 60L * 1000L
         private const val WAKE_LOCK_RENEW_INTERVAL_MS = 30L * 60L * 1000L
+        private const val HEARTBEAT_NOTIFICATION_INTERVAL_MS = 30000L
+        private const val NODE_RESTART_MAX_ATTEMPTS = 3
         private const val RUNTIME_DIR_NAME = "nodejs-project-0.4.0"
         private const val PRESERVE_DIR_NAME = "botduta-preserved-data"
 
@@ -78,9 +85,21 @@ class BotRuntimeService : Service() {
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private val wakeLockHandler = Handler(Looper.getMainLooper())
     private val wakeLockRenewal = Runnable {
         if (wakeLock != null) acquireWakeLock()
+    }
+
+    @Volatile
+    private var serviceDestroyed = false
+    private var nodeRestartAttempts = 0
+    private var serviceStartedAtMs = 0L
+    private val heartbeatNotificationRenewal = object : Runnable {
+        override fun run() {
+            updateForegroundNotification()
+            wakeLockHandler.postDelayed(this, HEARTBEAT_NOTIFICATION_INTERVAL_MS)
+        }
     }
 
     external fun startNodeWithArguments(arguments: Array<String>): Int
@@ -93,43 +112,121 @@ class BotRuntimeService : Service() {
         } catch (error: Throwable) {
             Log.e(TAG, "Gagal memuat libnode/native-lib", error)
         }
+        serviceStartedAtMs = System.currentTimeMillis()
         createNotificationChannel()
         startForegroundCompat()
         acquireWakeLock()
+        acquireWifiLock()
+        writeBackgroundStatus("created")
+        startHeartbeatNotifications()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startRuntimeOnce()
+        writeBackgroundStatus("started")
         return START_STICKY
     }
 
     override fun onDestroy() {
+        serviceDestroyed = true
+        wakeLockHandler.removeCallbacks(heartbeatNotificationRenewal)
+        writeBackgroundStatus("destroyed")
         releaseWakeLock()
+        releaseWifiLock()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun startForegroundCompat() {
+        val notification = buildForegroundNotification()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun buildForegroundNotification(): Notification {
         val openAppIntent = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE
         )
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_dutacraft)
             .setContentTitle("DutaCRAFT aktif")
-            .setContentText("Runtime bot Minecraft berjalan. Ketuk untuk membuka aplikasi.")
+            .setContentText(readHeartbeatSummary())
             .setContentIntent(openAppIntent)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+    }
+
+    private fun readHeartbeatSummary(): String {
+        val fallback = "Runtime bot Minecraft berjalan. Ketuk untuk membuka aplikasi."
+        return try {
+            val file = File(filesDir, "runtime-heartbeat.json")
+            if (!file.isFile) {
+                fallback
+            } else {
+                val json = JSONObject(file.readText())
+                val online = json.optInt("botsOnline", 0)
+                val desired = json.optInt("desiredRunning", 0)
+                if (desired > 0) {
+                    "$online/$desired bot terhubung. Ketuk untuk membuka aplikasi."
+                } else {
+                    fallback
+                }
+            }
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
+    private fun updateForegroundNotification() {
+        if (serviceDestroyed) return
+        try {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.notify(NOTIFICATION_ID, buildForegroundNotification())
+        } catch (error: Exception) {
+            Log.w(TAG, "Notifikasi heartbeat gagal diperbarui: ${error.message}")
+        }
+    }
+
+    private fun startHeartbeatNotifications() {
+        wakeLockHandler.removeCallbacks(heartbeatNotificationRenewal)
+        wakeLockHandler.postDelayed(heartbeatNotificationRenewal, HEARTBEAT_NOTIFICATION_INTERVAL_MS)
+    }
+
+    private fun writeBackgroundStatus(event: String) {
+        try {
+            val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+            val ignoringBattery = try {
+                powerManager.isIgnoringBatteryOptimizations(packageName)
+            } catch (_: Exception) {
+                false
+            }
+            val notificationGranted = if (Build.VERSION.SDK_INT >= 33) {
+                ContextCompat.checkSelfPermission(
+                    this,
+                    android.Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+            val json = JSONObject()
+                .put("event", event)
+                .put("updatedAt", System.currentTimeMillis())
+                .put("serviceStartedAt", serviceStartedAtMs)
+                .put("ignoringBatteryOptimizations", ignoringBattery)
+                .put("notificationPermissionGranted", notificationGranted)
+                .put("deviceManufacturer", Build.MANUFACTURER ?: "")
+                .put("androidSdk", Build.VERSION.SDK_INT)
+            File(filesDir, "background-status.json").writeText(json.toString())
+        } catch (_: Exception) {
         }
     }
 
@@ -163,12 +260,83 @@ class BotRuntimeService : Service() {
         wakeLock = null
     }
 
+    private fun acquireWifiLock() {
+        // Tahan radio WiFi tetap menyala penuh selama runtime hidup. Tanpa
+        // ini, sebagian HP (terutama Transsion/XOS) mematikan WiFi saat
+        // layar mati demi hemat baterai; socket bot lalu putus di tengah
+        // ("write ECONNABORTED") meski prosesnya sendiri tidak dibekukan.
+        try {
+            val wifiManager = getSystemService(WIFI_SERVICE) as WifiManager
+            val lock = wifiLock ?: wifiManager.createWifiLock(
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    WifiManager.WIFI_MODE_FULL
+                },
+                "DutaCRAFT:RuntimeWifi"
+            ).apply { setReferenceCounted(false) }
+            wifiLock = lock
+            if (!lock.isHeld) lock.acquire()
+        } catch (error: Exception) {
+            Log.w(TAG, "WifiLock tidak bisa diambil: ${error.message}")
+            wifiLock = null
+        }
+    }
+
+    private fun releaseWifiLock() {
+        try {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+        } catch (_: Exception) {
+        }
+        wifiLock = null
+    }
+
+    private fun hasDesiredRunningBots(): Boolean {
+        return try {
+            val stateDir = File(filesDir, "$RUNTIME_DIR_NAME/botduta/data/state")
+            val files = stateDir.listFiles() ?: return false
+            files.any { file ->
+                file.isFile && file.extension == "json" && try {
+                    file.readText().contains("\"desiredRunning\": true")
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun nodeHeapFlag(): String {
+        // Batasi heap V8 secara adaptif terhadap total RAM device. Di HP
+        // 3 GB, heap Node yang tumbuh tak terbatas membuat proses cepat
+        // menjadi kandidat low-memory killer; di HP besar batasnya longgar.
+        // Flag ditaruh sebelum path script pada argv Node, jadi dari sisi JS
+        // process.argv tidak berubah (argv[2] tetap filesDir).
+        val mb = try {
+            val manager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+            val info = ActivityManager.MemoryInfo()
+            manager.getMemoryInfo(info)
+            val gb = info.totalMem / 1_000_000_000.0
+            when {
+                gb >= 8.0 -> 512
+                gb >= 5.0 -> 384
+                gb >= 2.7 -> 256
+                else -> 192
+            }
+        } catch (_: Exception) {
+            256
+        }
+        return "--max-old-space-size=$mb"
+    }
+
     private fun startRuntimeOnce() {
         synchronized(BotRuntimeService::class.java) {
             if (nodeStarted) return
             nodeStarted = true
         }
         Thread({
+            var exitCode: Int? = null
             try {
                 val projectDir = File(filesDir, RUNTIME_DIR_NAME)
                 ensureRuntimeExtracted(projectDir)
@@ -182,8 +350,8 @@ class BotRuntimeService : Service() {
                 // argv[2] = filesDir (folder data persisten): profil bot,
                 // settings global dan log console disimpan di sana oleh main.js.
                 Log.i(TAG, "Memulai Node runtime (main=${File(projectDir, "main.js").absolutePath}, data=${filesDir.absolutePath})")
-                val exitCode = startNodeWithArguments(
-                    arrayOf("node", File(projectDir, "main.js").absolutePath, filesDir.absolutePath)
+                exitCode = startNodeWithArguments(
+                    arrayOf("node", nodeHeapFlag(), File(projectDir, "main.js").absolutePath, filesDir.absolutePath)
                 )
                 Log.e(TAG, "Node runtime exited with code $exitCode")
             } catch (error: Throwable) {
@@ -192,7 +360,19 @@ class BotRuntimeService : Service() {
                 Log.e(TAG, "Runtime startup failed", error)
             } finally {
                 synchronized(BotRuntimeService::class.java) { nodeStarted = false }
-                stopSelf()
+                val shouldRestart = !serviceDestroyed &&
+                    nodeRestartAttempts < NODE_RESTART_MAX_ATTEMPTS &&
+                    hasDesiredRunningBots()
+                if (shouldRestart) {
+                    nodeRestartAttempts++
+                    val delayMs = 3000L * nodeRestartAttempts
+                    Log.w(TAG, "Node runtime berhenti (code=$exitCode); hidupkan ulang dalam ${delayMs}ms (percobaan $nodeRestartAttempts).")
+                    wakeLockHandler.postDelayed({
+                        if (!serviceDestroyed) startRuntimeOnce()
+                    }, delayMs)
+                } else {
+                    stopSelf()
+                }
             }
         }, "DutaCRAFT-Node-Runtime").start()
     }

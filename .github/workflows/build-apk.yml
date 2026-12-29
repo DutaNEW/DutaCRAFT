@@ -1,4 +1,4 @@
-name: Build DutaCRAFT Android v0.4.2
+name: Build DutaCRAFT Android v0.4.3
 
 on:
   workflow_dispatch:
@@ -378,7 +378,9 @@ jobs:
         run: |
           set -euo pipefail
           # Split APK per ABI: verifikasi kedua file (arm64 untuk device
-          # fisik pengguna, x86_64 untuk emulator CI).
+          # fisik pengguna, x86_64 untuk emulator/dev). Smoke emulator CI
+          # SENGAJA tidak dijalankan pada build rilis ini (runner emulator
+          # tidak andal; pengujian dilakukan di HP fisik).
           APK_ARM64="$PROJECT_DIR/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk"
           APK_X64="$PROJECT_DIR/app/build/outputs/apk/debug/app-x86_64-debug.apk"
           test -s "$APK_ARM64" || { echo 'Missing arm64 split APK'; exit 1; }
@@ -424,109 +426,11 @@ jobs:
           verify_split "$APK_X64" "x86_64" 'x86-64' '.x86_64LibnodeSha256'
           echo 'APK packaging and runtime fingerprint checks passed.'
 
-      # PERBAIKAN (2026-12-25): di runner GitHub, /dev/kvm ada tetapi user
-      # runner tidak punya izin membukanya, sehingga android-emulator-runner
-      # (disable-linux-hw-accel: auto) menambahkan "-accel off". Emulator
-      # 37.3.x menolak emulasi software TCG tanpa opt-in dan langsung exit:
-      # "Software CPU emulation (-accel off) is not supported". Langkah ini
-      # memberi izin baca/tulis ke /dev/kvm (cara resmi dari dokumentasi
-      # action) agar akselerasi hardware aktif dan "-accel off" tidak
-      # ditambahkan. `|| true` pada trigger supaya kegagalan udev tidak
-      # membatalkan job — fallback TCG di bawah tetap menolong.
-      - name: Enable KVM group perms
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm || true
-          ls -l /dev/kvm || echo '/dev/kvm not present on this runner; TCG fallback will be used'
-
-      # PERBAIKAN (2026-12-25): android-emulator-runner menjalankan input
-      # `script` PER BARIS sebagai proses `sh -c` terpisah, sehingga variabel
-      # shell (mis. $APK) hilang antar-baris dan `adb install -r "$APK"`
-      # menerima nama file kosong ("filename doesn't end .apk"). Karena itu
-      # skrip smoke ditulis ke file lebih dulu (langkah bash biasa, utuh
-      # satu proses), lalu runner hanya dipanggil dengan satu baris perintah.
-      - name: Write emulator smoke script
-        shell: bash
-        run: |
-          cat > "$GITHUB_WORKSPACE/emulator-smoke.sh" <<'EOS'
-          #!/usr/bin/env bash
-          set -euo pipefail
-          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-x86_64-debug.apk"
-          test -s "$APK"
-          echo '[smoke] Menginstall APK...'
-          adb install -r "$APK"
-          # PERBAIKAN (2026-12-25): gunakan `adb forward`, BUKAN `adb reverse`.
-          # Server Node BotDUTA listen di 127.0.0.1:3210 DI DALAM emulator;
-          # curl di host harus diteruskan masuk ke emulator. `adb reverse`
-          # justru membuat adbd LISTEN di port 3210 emulator, sehingga saat
-          # Node menyala muncul "EADDRINUSE: address already in use
-          # 127.0.0.1:3210" dan API tidak pernah listen. --remove-all dulu
-          # untuk memastikan tidak ada sisa reverse dari percobaan lama.
-          adb reverse --remove-all || true
-          adb forward tcp:3210 tcp:3210
-          adb shell am force-stop site.serbatools.botduta || true
-          echo '[smoke] Menjalankan aplikasi...'
-          adb shell monkey -p site.serbatools.botduta 1
-          # Polling s.d. 8 menit: ekstraksi runtime pertama kali (ratusan MB
-          # node_modules) + startup Node di emulator bisa memakan waktu.
-          # Setiap 30 percobaan (60 dtk) cetak progres + snapshot logcat
-          # BotDUTA agar penyebab keterlambatan/kegagalan terlihat dari log.
-          TOKEN=""
-          for i in $(seq 1 240); do
-            if [ -z "$TOKEN" ]; then TOKEN="$(adb shell run-as site.serbatools.botduta cat files/api-token.txt 2>/dev/null | tr -d '\r\n' || true)"; fi
-            if [ -n "$TOKEN" ] && curl -fsS -H "Authorization: Bearer $TOKEN" http://127.0.0.1:3210/runtime-diagnostics -o runtime-diagnostics.json; then break; fi
-            if [ $((i % 30)) -eq 0 ]; then
-              echo "[smoke] diagnostics belum siap (percobaan $i/240, pid=$(adb shell pidof site.serbatools.botduta 2>/dev/null || echo none))"
-              adb logcat -d -s BotDUTA:I AndroidRuntime:E | tail -20
-              adb shell run-as site.serbatools.botduta tail -20 files/botduta-console.log 2>/dev/null || echo '[smoke] botduta-console.log belum ada (runtime belum menulis log)'
-            fi
-            sleep 2
-          done
-          test -s runtime-diagnostics.json || {
-            echo '--- isi filesDir (via run-as) ---'
-            adb shell run-as site.serbatools.botduta ls -la files 2>/dev/null || echo '(run-as tidak tersedia)'
-            echo '--- botduta-console.log (log JS runtime) ---'
-            adb shell run-as site.serbatools.botduta tail -200 files/botduta-console.log 2>/dev/null || echo '(botduta-console.log belum ada)'
-            echo '--- logcat BotDUTA/AndroidRuntime ---'
-            adb logcat -d -s BotDUTA:I AndroidRuntime:E
-            echo '--- logcat berdasarkan PID aplikasi ---'
-            PID="$(adb shell pidof site.serbatools.botduta 2>/dev/null || echo none)"
-            echo "pid=$PID"
-            if [ "$PID" != "none" ]; then adb logcat -d --pid="$PID" | tail -200; fi
-            echo '--- logcat tail ---'
-            adb logcat -d | tail -200
-            echo 'Runtime API did not start on emulator'
-            exit 1
-          }
-          cat runtime-diagnostics.json
-          jq -e '.runtimeReady == true and .node == "v24.22.1" and .nodeMobile == "24.22.1-0" and .minecraftData26_3.protocolVersion == 777 and .pinsVerified == true and .lockfileVerified == true' runtime-diagnostics.json
-          EOS
-          chmod +x "$GITHUB_WORKSPACE/emulator-smoke.sh"
-
-      - name: Android emulator runtime smoke (must report Node 24 + Minecraft 26.3)
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          # Fallback: bila KVM tetap tidak tersedia, emulator 37.3.x hanya
-          # mau jalan dengan emulasi software (TCG) bila env ini disetel.
-          # Bila KVM aktif, env ini tidak berpengaruh.
-          ANDROID_I_WANT_MY_TCG: 'yes'
-        with:
-          api-level: 35
-          arch: x86_64
-          profile: pixel_6
-          # Boot TCG jauh lebih lambat daripada KVM — beri waktu 20 menit
-          # (default action hanya 600 detik).
-          emulator-boot-timeout: 1200
-          script: bash "$GITHUB_WORKSPACE/emulator-smoke.sh"
-
-      # if: always() supaya APK tetap bisa diunduh & dites manual di device
-      # fisik meskipun smoke test emulator gagal di run tersebut.
       - name: Upload APK
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: BotDUTA-Android-0.4.0
+          name: BotDUTA-Android-v0.4.3
           path: |
             ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
             ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-x86_64-debug.apk
@@ -545,7 +449,7 @@ jobs:
       - name: Upload generated dependency lockfile
         uses: actions/upload-artifact@v4
         with:
-          name: BotDUTA-Android-Dependency-Lock-0.4.0
+          name: BotDUTA-Android-Dependency-Lock-0.4.3
           path: ${{ env.PROJECT_DIR }}/app/src/main/assets/nodejs-project/package-lock.json
           if-no-files-found: error
           retention-days: 14

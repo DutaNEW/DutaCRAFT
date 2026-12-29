@@ -16,6 +16,7 @@ function defaults(username) {
     username,
     features: { attack: false, autobuy: false, fishing: false, macro: false, miner: false },
     manualStop: false,
+    desiredRunning: false,
     updatedAt: new Date().toISOString()
   }
 }
@@ -72,12 +73,24 @@ function markManualStop(username) {
   const data = read(username)
   data.features = Object.fromEntries(FEATURE_KEYS.map(key => [key, false]))
   data.manualStop = true
+  data.desiredRunning = false
   write(username, data)
 }
 
 function getResumeState(username) {
   const data = read(username)
-  return { ...data.features, manualStop: Boolean(data.manualStop) }
+  return { ...data.features, manualStop: Boolean(data.manualStop), desiredRunning: Boolean(data.desiredRunning) }
+}
+
+function setDesiredRunning(username, running) {
+  const data = read(username)
+  data.desiredRunning = Boolean(running)
+  if (running) data.manualStop = false
+  write(username, data)
+}
+
+function getDesiredRunning(username) {
+  return Boolean(read(username).desiredRunning)
 }
 
 function clearManualStop(username) {
@@ -86,4 +99,4 @@ function clearManualStop(username) {
   write(username, data)
 }
 
-module.exports = { read, write, setFeature, snapshotBot, restoreFeatures, markManualStop, getResumeState, clearManualStop }
+module.exports = { read, write, setFeature, snapshotBot, restoreFeatures, markManualStop, getResumeState, clearManualStop, setDesiredRunning, getDesiredRunning }
