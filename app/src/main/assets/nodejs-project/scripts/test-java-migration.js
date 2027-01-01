@@ -1,6 +1,9 @@
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
 const { EventEmitter } = require('node:events')
 const { readItemEnchantments, attachJavaEnchantments } = require('../botduta/java/enchantments')
 const { attachJavaConnectionWatch } = require('../botduta/java/connection-watch')
@@ -145,4 +148,18 @@ test('Java kick reason renders Indonesian vanilla translation components', () =>
 test('Java kick reason safely handles plain and malformed text', () => {
   assert.equal(javaKickReason('Disconnected by server'), 'Disconnected by server')
   assert.equal(javaKickReason('{not valid json'), '{not valid json')
+})
+
+
+test('redesigned Android UI scripts parse and expose safe Java chat controls', () => {
+  const htmlPath = path.resolve(__dirname, '../../index.html')
+  const html = fs.readFileSync(htmlPath, 'utf8')
+  const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]
+  assert.ok(scripts.length > 0, 'index.html should contain the app scripts')
+  scripts.forEach((match, index) => new vm.Script(match[1], { filename: 'index.html:inline-' + index }))
+  assert.match(html, /id="javaChatMessages"/)
+  assert.match(html, /function refreshJavaChat\\(\\)/)
+  assert.match(html, /function executeJavaChatAction\\(/)
+  assert.match(html, /api\\('\\/chat\\/action'/)
+  assert.match(html, /if\\(consoleView==='chat'\\)refreshJavaChat\\(\\)/)
 })
