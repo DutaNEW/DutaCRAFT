@@ -4,6 +4,8 @@ const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
 const { readItemEnchantments, attachJavaEnchantments } = require('../botduta/java/enchantments')
 const { attachJavaConnectionWatch } = require('../botduta/java/connection-watch')
+const { createJavaChatActions } = require('../botduta/java/chat-actions')
+const { attachJavaInventoryReadiness } = require('../botduta/java/inventory-readiness')
 
 const registry = {
   enchantments: [{ name: 'sharpness' }, { name: 'unbreaking' }],
@@ -65,4 +67,42 @@ test('connection diagnostics omit packet payloads and clean listeners on login',
   watch.dispose()
   assert.equal(client.listenerCount('packet'), 0)
   assert.equal(bot.listenerCount('end'), 0)
+})
+
+test('Java chat actions are session-bound, one-shot, and command-only', () => {
+  const bot = new EventEmitter()
+  bot._client = new EventEmitter()
+  bot._client.state = 'play'
+  const sent = []
+  bot.chat = (command, options) => { if (!options?.beforeSend || options.beforeSend()) sent.push(command) }
+  let session
+  const actions = createJavaChatActions(bot, {
+    clientSessionId: 'client-session',
+    isCurrent: () => true,
+    canInteract: () => true,
+    onSession: value => { session = value }
+  })
+  const message = { json: { text: 'Spawn', clickEvent: { action: 'run_command', value: '/spawn' } }, toString: () => 'Spawn' }
+  const view = actions.decorate(message)
+  assert.equal(view.spans.length, 1)
+  assert.equal(actions.execute(session.sessionId, view.spans[0].actionId, 'wrong-client'), false)
+  assert.equal(actions.execute(session.sessionId, view.spans[0].actionId, 'client-session'), true)
+  assert.deepEqual(sent, ['/spawn'])
+  assert.equal(actions.execute(session.sessionId, view.spans[0].actionId, 'client-session'), false)
+  actions.dispose()
+})
+
+test('inventory readiness defers exactly once until authoritative window items arrive', async () => {
+  const client = new EventEmitter()
+  const bot = { _client: client }
+  const readiness = attachJavaInventoryReadiness(bot)
+  let calls = 0
+  assert.equal(readiness.defer(() => calls++), true)
+  client.emit('window_items', { windowId: 0, items: [] })
+  await new Promise(resolve => queueMicrotask(resolve))
+  assert.equal(readiness.isReady(), true)
+  assert.equal(calls, 1)
+  assert.equal(readiness.defer(() => calls++), false)
+  assert.equal(calls, 1)
+  readiness.dispose()
 })
