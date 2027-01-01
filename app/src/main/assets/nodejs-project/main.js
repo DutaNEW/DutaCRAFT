@@ -54,6 +54,10 @@ const settingsFile = path.join(dataDir, 'botduta-settings.json')
 const consoleLogFile = path.join(dataDir, 'botduta-console.log')
 const botdutaDir = path.join(__dirname, 'botduta')
 
+// Java-only helpers ported from MC-APK; Bedrock modules are intentionally excluded.
+const { attachJavaConnectionWatch } = require('./botduta/java/connection-watch')
+const { attachJavaEnchantments } = require('./botduta/java/enchantments')
+
 try { fs.mkdirSync(dataDir, { recursive: true }) } catch (_) {}
 
 // Token autentikasi API lokal (per instalasi, hanya di folder privat
@@ -1134,6 +1138,20 @@ async function runConnection(entry, profile) {
     entry.bot = bot
     const isCurrentBot = () => entry.bot === bot
     bot._botDutaOptions = profile
+
+    // Track Java login admission without inspecting credentials or chat contents.
+    entry.javaConnectionWatch = attachJavaConnectionWatch(bot, {
+      isCurrent: isCurrentBot,
+      diagnosticMs: 5000,
+      timeoutMs: 60000,
+      onLog: detail => console.log(`[${profile.username}] Java connection diagnostics: ${detail}`),
+      onTimeout: error => {
+        if (!isCurrentBot()) return
+        console.warn(`[${profile.username}] ${error.message}`)
+      }
+    })
+    // Support modern Java item enchantment components used by 26.x protocols.
+    attachJavaEnchantments(bot)
 
     // Buffer pesan sebelum spawn dipasang helper engine autologin (prompt
     // server sering tiba saat join, sebelum event 'spawn' Mineflayer).
