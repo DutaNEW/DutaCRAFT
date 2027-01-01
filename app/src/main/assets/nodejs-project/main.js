@@ -1749,7 +1749,7 @@ const server = http.createServer(async (req, res) => {
       const profile = bots.find(x => x.id === id)
       if (!profile) return sendJson(res, 404, { ok: false, error: 'Profil bot tidak ditemukan' })
       const entry = live.get(id)
-      return sendJson(res, 200, { ok: true, bot: serializeBot(profile), chatHistory: entry?.chatHistory || [], lastChat: entry?.lastChat || '', javaChatSession: entry?.javaChatSession || null, nearbyPlayerAlerts: entry?.javaNearbyAlerts ? entry.javaNearbySettings || { enabled: false, radius: 16 } : null })
+      return sendJson(res, 200, { ok: true, bot: serializeBot(profile), chatHistory: entry?.chatHistory || [], lastChat: entry?.lastChat || '', javaChatSession: entry?.javaChatSession || null, javaConnection: entry?.javaConnectionWatch?.getSnapshot?.() || null, nearbyPlayerAlerts: entry?.javaNearbyAlerts ? entry.javaNearbySettings || { enabled: false, radius: 16 } : null })
     }
     if (req.method === 'DELETE' && botDetailMatch) {
       const id = decodeURIComponent(botDetailMatch[1])
