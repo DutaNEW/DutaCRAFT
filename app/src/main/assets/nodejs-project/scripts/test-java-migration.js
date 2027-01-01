@@ -163,12 +163,12 @@ test('Java version hint selects a supported protocol and permits only one auto r
     }
   }
   const hint = versionRefusal("Outdated client! I'm still on 1.21.5", {
-    auto: true, testedVersions: ['1.21.4'], minecraftData
+    auto: true, testedVersions: ['1.21.5'], minecraftData
   })
-  assert.equal(hint.retryVersion, '1.21.4')
+  assert.equal(hint.retryVersion, '1.21.5')
   assert.match(hint.reason, /mencoba versi ini sekali/)
   const manual = versionRefusal("Outdated client! I'm still on 1.21.5", {
-    auto: false, testedVersions: ['1.21.4'], minecraftData
+    auto: false, testedVersions: ['1.21.5'], minecraftData
   })
   assert.equal(manual.retryVersion, undefined)
   assert.match(manual.reason, /Pilih versi ini/)
