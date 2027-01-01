@@ -72,3 +72,15 @@ Do not exclude `java-realms.js` merely because its filename contains â€œrealmsâ€
 ## Current limitation
 
 This is an initial migration audit, not a completed engine port. No MC-APK runtime files have been copied into DutaCRAFT yet. The next implementation step is the import/dependency map; copying the 300 KB monolithic source entry point wholesale would create a broken bridge and risk importing Bedrock behavior.
+
+
+## Not yet ported
+
+The following source areas remain intentionally out of this checkpoint:
+- Java dialogs/forms: require a matching WebView form renderer and submit UI before enabling server-provided forms.
+- Java server transfer: requires reconnect handoff, cookie preservation, destination approval, and saved-auth policy integration.
+- Java proxy transport: requires a secure proxy configuration surface and lifecycle wiring.
+- Java scene/click and AI/verification helpers: depend on additional scene, navigation, or AI subsystems not present in the Android runtime.
+- The source Java automation module imports Bedrock AI directly; it must be split into Java-only code before any part is migrated.
+
+These omissions are deliberate. Copying these modules without their UI, security checks, or supporting dependencies would create incomplete or unsafe features. No Bedrock implementation or Bedrock dependency is being added.
