@@ -452,7 +452,7 @@ body{
     <h3>Chat cepat ke bot</h3>
     <p>Kirim pesan ke server.</p>
     <div class="chatrow">
-      <select id="chatBotSelect" class="ctl" aria-label="Pilih bot untuk chat"></select>
+      <select id="chatBotSelect" class="ctl" aria-label="Pilih bot untuk chat" onchange="refreshJavaChat()"></select>
       <input id="chatInput" class="ctl" aria-label="Pesan atau perintah chat" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Tulis pesan…" onkeydown="if(event.key==='Enter'){sendQuickChat()}">
       <button class="btn primary" style="padding:11px 15px" onclick="sendQuickChat()">Chat</button>
     </div>
@@ -1133,6 +1133,7 @@ function setConsoleView(view){
   if(tabChat)tabChat.classList.toggle('active',consoleView==='chat');
   document.querySelectorAll('.log-panel').forEach(el=>{el.hidden=el.dataset.view!==consoleView});
   applyLogFilter();
+  if(consoleView==='chat')refreshJavaChat();
 }
 function appendLogToDom(entry){
   if(!logMatchesFilter(entry))return;
