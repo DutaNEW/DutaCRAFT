@@ -37,7 +37,7 @@ function render(value, depth = 0) {
     const args = Array.isArray(value.with) ? value.with.slice(0, 16).map(item => render(item, depth + 1)) : []
     const template = TEXTS[value.translate] || value.fallback || value.translate
     let index = 0
-    const translated = String(template).replace(/%(?:(\d+)\\$)?s/g, (_, n) => args[n ? Number(n) - 1 : index++] ?? '')
+    const translated = String(template).replace(/%(?:(\d+)\$)?s/g, (_, n) => args[n ? Number(n) - 1 : index++] ?? '')
     result += translated
   }
   return result + render(value.extra, depth + 1)
