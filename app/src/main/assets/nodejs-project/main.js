@@ -58,6 +58,8 @@ const botdutaDir = path.join(__dirname, 'botduta')
 const { attachJavaConnectionWatch } = require('./botduta/java/connection-watch')
 const { attachJavaEnchantments } = require('./botduta/java/enchantments')
 const { createJavaChatActions } = require('./botduta/java/chat-actions')
+const { attachJavaInventoryReadiness } = require('./botduta/java/inventory-readiness')
+const { attachNearbyPlayerAlerts } = require('./botduta/java/nearby-players')
 
 try { fs.mkdirSync(dataDir, { recursive: true }) } catch (_) {}
 
@@ -1153,6 +1155,13 @@ async function runConnection(entry, profile) {
     })
     // Support modern Java item enchantment components used by 26.x protocols.
     attachJavaEnchantments(bot)
+    entry.javaInventoryReadiness = attachJavaInventoryReadiness(bot)
+    bot.once('end', () => entry.javaInventoryReadiness?.dispose())
+    entry.javaNearbyAlerts = attachNearbyPlayerAlerts(bot, {
+      enabled: false, radius: 16, isCurrent: isCurrentBot
+    }, alert => {
+      console.info(`[${profile.username}] Pemain terdeteksi dekat: ${alert.playerName} (${Math.round(alert.distance * 10) / 10} blok)`)
+    })
 
     // Buffer pesan sebelum spawn dipasang helper engine autologin (prompt
     // server sering tiba saat join, sebelum event 'spawn' Mineflayer).
@@ -1234,6 +1243,15 @@ async function runConnection(entry, profile) {
           entry.status = 'CONNECTED'
           entry.message = 'Bot masuk dunia; AutoLogin gagal: ' + e.message
         }
+      }
+      if (!isBotOnline(bot)) return
+      // Wait briefly for the authoritative Java inventory packet before resuming inventory tasks.
+      if (entry.javaInventoryReadiness && !entry.javaInventoryReadiness.isReady()) {
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve, 5000)
+          const deferred = entry.javaInventoryReadiness.defer(() => { clearTimeout(timer); resolve() })
+          if (!deferred) { clearTimeout(timer); resolve() }
+        })
       }
       if (!isBotOnline(bot)) return
       // Pulihkan fitur yang sebelumnya aktif (attack/autobuy/fishing/macro)
@@ -1730,7 +1748,7 @@ const server = http.createServer(async (req, res) => {
       const profile = bots.find(x => x.id === id)
       if (!profile) return sendJson(res, 404, { ok: false, error: 'Profil bot tidak ditemukan' })
       const entry = live.get(id)
-      return sendJson(res, 200, { ok: true, bot: serializeBot(profile), chatHistory: entry?.chatHistory || [], lastChat: entry?.lastChat || '', javaChatSession: entry?.javaChatSession || null })
+      return sendJson(res, 200, { ok: true, bot: serializeBot(profile), chatHistory: entry?.chatHistory || [], lastChat: entry?.lastChat || '', javaChatSession: entry?.javaChatSession || null, nearbyPlayerAlerts: entry?.javaNearbyAlerts ? entry.javaNearbySettings || { enabled: false, radius: 16 } : null })
     }
     if (req.method === 'DELETE' && botDetailMatch) {
       const id = decodeURIComponent(botDetailMatch[1])
@@ -1818,6 +1836,20 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {
         return sendJson(res, e.statusCode || 400, { ok: false, error: e.message })
       }
+    }
+
+    // Configure passive Java nearby-player alerts per bot.
+    const nearbyMatch = pathname.match(/^\/bots\/([^/]+)\/nearby-alerts$/)
+    if (req.method === 'POST' && nearbyMatch) {
+      const id = decodeURIComponent(nearbyMatch[1])
+      const entry = live.get(id)
+      if (!entry?.javaNearbyAlerts) return sendJson(res, 409, { ok: false, error: 'Bot tidak sedang online' })
+      const b = await readJsonBody(req)
+      const radius = Number(b.radius ?? 16)
+      if (!Number.isInteger(radius) || radius < 4 || radius > 64) return sendJson(res, 400, { ok: false, error: 'Radius harus 4 sampai 64 blok' })
+      entry.javaNearbySettings = { enabled: b.enabled === true, radius }
+      entry.javaNearbyAlerts.update(entry.javaNearbySettings)
+      return sendJson(res, 200, { ok: true, nearbyPlayerAlerts: entry.javaNearbySettings })
     }
 
     // ---- Quick chat ke satu bot ----
