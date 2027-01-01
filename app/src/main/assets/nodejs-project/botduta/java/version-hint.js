@@ -6,7 +6,7 @@ const LIST = VERSION + '(?:\\s*(?:,|-|–|/|to|or|and)\\s*' + VERSION + '){0,64}
 const ASK = "(?:I['’]?m still on|please use)"
 const REFUSED = new RegExp('\\b(?:outdated|incompatible) (?:client|server)\\s?[!.:,]?\\s{0,4}' + ASK + '\\s{1,4}(?:[a-z]{1,20}\\s){0,2}(' + LIST + ')', 'i')
 const BARE = new RegExp('(?:^|[\\r\\n!.:]\\s{0,4})' + ASK + '\\s{1,4}(?:(?:minecraft|java|version|client)\\s){0,3}(' + LIST + ')\\s{0,4}[!.]?\\s{0,4}(?:$|[\\r\\n])', 'i')
-const CHECKED = /This server is version (.{1,1000}?), you are using version (\\S{1,32}?), please specify/
+const CHECKED = /This server is version (.{1,1000}?), you are using version (\S{1,32}?), please specify/
 
 function parseVersionRefusal(message) {
   const text = String(message ?? '').slice(0, 2000)
@@ -27,7 +27,7 @@ function createVersionResolver(options = {}) {
   const protocolOf = version => {
     const pc = data.versionsByMinecraftVersion.pc
     const info = Object.hasOwn(pc, version) ? pc[version] : null
-    return info && !/^1\\.[0-7](?:\\.|$)/.test(version) ? info.version : null
+    return info && !/^1\.[0-7](?:\.|$)/.test(version) ? info.version : null
   }
   const supportedFor = token => {
     if (token.endsWith('.x')) {
@@ -68,7 +68,7 @@ function versionRefusal(message, options = {}) {
     }
   }
   const used = Number.isInteger(options.protocol) ? options.protocol : refusal.used ? protocolOf(refusal.used) : null
-  const covered = used != null && refusal.wanted.toLowerCase().split(/,|\\/|or|and/).some(part => {
+  const covered = used != null && refusal.wanted.toLowerCase().split(/,|\/|or|and/).some(part => {
     const protocols = (part.match(new RegExp(VERSION, 'g')) || []).flatMap(supportedFor).map(protocolOf)
     return protocols.length > 0 && used >= Math.min(...protocols) && used <= Math.max(...protocols)
   })
