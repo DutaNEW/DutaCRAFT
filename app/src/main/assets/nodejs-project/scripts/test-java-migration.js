@@ -11,6 +11,7 @@ const { createJavaChatActions } = require('../botduta/java/chat-actions')
 const { attachJavaInventoryReadiness } = require('../botduta/java/inventory-readiness')
 const { attachNearbyPlayerAlerts } = require('../botduta/java/nearby-players')
 const { javaKickReason } = require('../botduta/java/kick-reason')
+const { parseVersionRefusal, versionRefusal } = require('../botduta/java/version-hint')
 
 const registry = {
   enchantments: [{ name: 'sharpness' }, { name: 'unbreaking' }],
@@ -140,6 +141,39 @@ test('nearby-player alerts stay disabled until explicitly enabled', () => {
 })
 
 
+
+test('Java version hint parses only explicit version refusal messages', () => {
+  assert.deepEqual(parseVersionRefusal("Outdated client! I'm still on 1.21.4"), { wanted: '1.21.4' })
+  assert.deepEqual(parseVersionRefusal('This server is version 1.20.4, you are using version 1.21.4, please specify the version'), {
+    wanted: '1.20.4', used: '1.21.4'
+  })
+  assert.equal(parseVersionRefusal('Connection closed after 123 seconds'), null)
+  assert.equal(parseVersionRefusal('Please use a newer Java runtime'), null)
+})
+
+test('Java version hint selects a supported protocol and permits only one auto retry', () => {
+  const protocols = { '1.21.4': 769, '1.21.5': 770 }
+  const minecraftData = version => protocols[version]
+    ? { version: { version: protocols[version] } }
+    : null
+  minecraftData.versionsByMinecraftVersion = {
+    pc: {
+      '1.21.4': { version: 769 },
+      '1.21.5': { version: 770 }
+    }
+  }
+  const hint = versionRefusal("Outdated client! I'm still on 1.21.5", {
+    auto: true, testedVersions: ['1.21.4'], minecraftData
+  })
+  assert.equal(hint.retryVersion, '1.21.4')
+  assert.match(hint.reason, /mencoba versi ini sekali/)
+  const manual = versionRefusal("Outdated client! I'm still on 1.21.5", {
+    auto: false, testedVersions: ['1.21.4'], minecraftData
+  })
+  assert.equal(manual.retryVersion, undefined)
+  assert.match(manual.reason, /Pilih versi ini/)
+})
+
 test('Java kick reason renders Indonesian vanilla translation components', () => {
   assert.equal(javaKickReason({ translate: 'multiplayer.disconnect.outdated_client', with: ['26.4'] }),
     'Versi client terlalu lama. Gunakan versi 26.4.')
@@ -161,6 +195,8 @@ test('redesigned Android UI scripts parse and expose safe Java chat controls', (
   scripts.forEach((match, index) => new vm.Script(match[1], { filename: 'index.html:inline-' + index }))
   assert.match(html, /id="javaChatMessages"/)
   assert.match(html, /javaConnection/)
+  assert.match(html, /javaVersionHint/)
+  assert.match(html, /versionHintHtml/)
   assert.match(html, /function refreshJavaChat\(\)/)
   assert.match(html, /function executeJavaChatAction\(/)
   assert.match(html, /api\('\/chat\/action'/)
