@@ -152,7 +152,6 @@ details.config-card.log-panel{margin-top:16px}
 .sticky-save{position:sticky;bottom:82px;z-index:4;box-shadow:0 10px 24px #00000066}
 .config-card[id]{scroll-margin-top:12px}
 #bots .btn[data-add-bot]{position:relative;z-index:2}
-
 /* DutaCRAFT UI Refresh — Obsidian / Emerald */
 :root{
  color-scheme:dark;
@@ -391,6 +390,11 @@ body{
     <div id="featureBotMeta" class="server" style="margin-top:8px"></div>
   </div>
   <div id="featureCards" style="margin-top:12px"></div>
+  <div id="javaFeatureCard" class="config-card" style="margin-top:12px">
+    <div class="hero-row"><h3 style="margin:0">Java Edition</h3><span class="tag green">EKSTRA</span></div>
+    <p style="margin-top:8px">Kontrol fitur tambahan Java untuk bot yang dipilih.</p>
+    <div id="javaFeatureControls"><div class="empty">Memuat status Java…</div></div>
+  </div>
   <div class="notice">Simpan otomatis jalan bersama beli otomatis.</div>
 </section>
 
@@ -1032,6 +1036,16 @@ async function renderFeatures(){
     sel.value=b.id;
   }
   if(meta)meta.textContent=esc(b.host)+':'+esc(b.port)+(b.online?' — sakelar langsung mengubah bot yang sedang jalan':' — pilihan disimpan untuk nanti');
+  let javaDetail=null;
+  if(b.online){try{javaDetail=await api('/bots/'+encodeURIComponent(b.id))}catch(_){}}
+  const nearby=javaDetail?.nearbyPlayerAlerts||{enabled:false,radius:16};
+  const javaWrap=document.getElementById('javaFeatureControls');
+  if(javaWrap){
+    const canControl=Boolean(b.online&&javaDetail?.nearbyPlayerAlerts);
+    javaWrap.innerHTML='<div class="switchrow"><div class="lab"><b>Peringatan pemain sekitar</b><small>Memberi catatan saat pemain lain memasuki radius bot. Tidak menyerang atau mengubah pergerakan bot.</small></div><input class="switch" id="javaNearbyEnabled" type="checkbox" '+(nearby.enabled?'checked ':'')+'data-previous="'+String(Boolean(nearby.enabled))+'" '+(canControl?'':'disabled ')+'onchange="updateJavaNearbyAlerts(\''+esc(b.id)+'\')"></div>'
+      +'<div class="field"><label for="javaNearbyRadius">Radius deteksi</label><select id="javaNearbyRadius" class="ctl" '+(canControl?'':'disabled ')+'onchange="updateJavaNearbyAlerts(\''+esc(b.id)+'\')">'+[8,12,16,24,32,48,64].map(n=>'<option value="'+n+'" '+(Number(nearby.radius)===n?'selected':'')+'>'+n+' blok</option>').join('')+'</select></div>'
+      +(canControl?'<div class="hint">Status: '+(nearby.enabled?'Aktif':'Nonaktif')+'. Perubahan berlaku langsung.</div>':'<div class="hint">Jalankan bot terlebih dahulu untuk mengaktifkan atau mengubah pengaturan ini.</div>');
+  }
   const f=b.features||{};
   const rows=FEATURE_DEFS.filter(fd=>!fd.hidden).map(fd=>{
     const on=Boolean(f[fd.key]);
@@ -1054,6 +1068,19 @@ async function toggleFeature(botId,feature,control){
     toast(e.message);
   }
 }
+async function updateJavaNearbyAlerts(botId){
+  const enabled=document.getElementById('javaNearbyEnabled');
+  const radius=document.getElementById('javaNearbyRadius');
+  if(!enabled||!radius)return;
+  const old=enabled.dataset.previous==='true';
+  try{
+    const d=await api('/bots/'+encodeURIComponent(botId)+'/nearby-alerts',{method:'POST',body:JSON.stringify({enabled:enabled.checked,radius:Number(radius.value)})});
+    enabled.dataset.previous=String(Boolean(d.nearbyPlayerAlerts?.enabled));
+    toast('Peringatan pemain sekitar '+(enabled.checked?'diaktifkan':'dimatikan'));
+    await renderFeatures();
+  }catch(e){enabled.checked=old;toast('Pengaturan Java gagal: '+e.message)}
+}
+
 async function toggleStorage(control){
   const s=await ensureSettings();
   if(!s){control.checked=!control.checked;toast('Aplikasi belum siap');return}
