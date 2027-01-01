@@ -149,6 +149,7 @@ test('Java version hint parses only explicit version refusal messages', () => {
   })
   assert.equal(parseVersionRefusal('Connection closed after 123 seconds'), null)
   assert.equal(parseVersionRefusal('Please use a newer Java runtime'), null)
+  assert.deepEqual(parseVersionRefusal('Versi client terlalu lama. Gunakan versi 26.4.'), { wanted: '26.4' })
 })
 
 test('Java version hint selects a supported protocol and permits only one auto retry', () => {
