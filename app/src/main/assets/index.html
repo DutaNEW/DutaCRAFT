@@ -1054,6 +1054,7 @@ async function renderFeatures(){
   if(b.online){try{javaDetail=await api('/bots/'+encodeURIComponent(b.id))}catch(_){}}
   const nearby=javaDetail?.nearbyPlayerAlerts||{enabled:false,radius:16};
   const connection=javaDetail?.javaConnection||null;
+  // Show an explicit server-requested Java version separately from generic kick text.
   const versionHint=javaDetail?.javaVersionHint||null;
   const javaWrap=document.getElementById('javaFeatureControls');
   if(javaWrap){
