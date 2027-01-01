@@ -16,6 +16,6 @@
   "scripts": {
     "check:mc263": "node scripts/check-mc263.js",
     "verify:pins": "node scripts/verify-lock.js",
-    "test:java-migration": "node --test scripts/test-java-migration.js"
+    "test:java-migration": "node --check main.js && node --test scripts/test-java-migration.js"
   }
 }
