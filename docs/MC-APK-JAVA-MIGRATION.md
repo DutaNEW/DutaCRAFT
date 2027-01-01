@@ -1,12 +1,12 @@
 # MC-APK Java-only migration into DutaCRAFT
 
-Status: migration branch initialized; this document records the verified integration boundary before runtime code is moved.
+Status: partial Java-only runtime integration is active on `rebuild/mc-apk-full-ui`; full MC-APK parity is not yet complete.
 
 ## Repositories and safety boundary
 
 - Destination: `DutaNEW/DutaCRAFT`
 - Source: `DutaNEW/MC-APK`
-- Work branch: `migration/mc-apk-java-only`
+- Work branch: `rebuild/mc-apk-full-ui` (isolated from `main`)
 - Base branch: `main` (do not commit migration changes directly to this branch)
 
 DutaCRAFT is the destination application and remains the owner of its Android identity, Kotlin foreground runtime, WebView interface, local HTTP API, and BotDUTA modules. MC-APK is an extracted APK repository, not a drop-in Android source project. Its Node.js project can be inspected and selectively ported; APK binaries, DEX files, and native libraries must not be copied as a substitute for source integration.
@@ -66,13 +66,17 @@ Do not exclude `java-realms.js` merely because its filename contains â€œrealmsâ€
 - [x] Add focused Node tests and a branch CI workflow, including a syntax check of the runtime entry point.
 - [ ] Continue porting additional Java-only features after their API/dependency mapping.
 - [ ] Add an adapter from selected Java actions/events to DutaCRAFT's local API.
-- [ ] Integrate UI only for features that have a working runtime implementation.
+- [x] Redesign the existing Android WebView UI with a dark emerald control-center theme.
+- [x] Connect nearby-player alert settings to the Java runtime API.
+- [x] Render server-issued Java chat command actions with session-bound confirmation.
+- [x] Display safe Java connection phase/version/network-byte diagnostics in the feature page.
+- [ ] Integrate UI for the remaining Java features as their runtime adapters are completed.
 - [ ] Run Node tests, Android build, and device-level Java Edition smoke tests.
 - [ ] Open a pull request for review; do not merge automatically.
 
 ## Current limitation
 
-This is a partial migration, not a completed engine port. Selected Java helper logic has been adapted into DutaCRAFT; the MC-APK entry point and incompatible bridge are not copied. The next implementation step is the import/dependency map; copying the 300 KB monolithic source entry point wholesale would create a broken bridge and risk importing Bedrock behavior.
+This is still a partial migration, not a completed clone or full engine port. Selected Java helper logic is adapted into DutaCRAFT and the redesigned UI now exposes the implemented Java controls. The MC-APK entry point and incompatible `rn-bridge` are intentionally not copied. The next implementation step remains the source-to-destination import/dependency map, followed by carefully selected Java modules and API/UI adapters. Copying the 300 KB monolithic entry point wholesale would create a broken bridge and risk importing Bedrock behavior.
 
 
 ## Not yet ported
@@ -86,4 +90,4 @@ The following source areas remain intentionally out of this checkpoint:
 - Java scene/click and AI/verification helpers: depend on additional scene, navigation, or AI subsystems not present in the Android runtime.
 - The source Java automation module imports Bedrock AI directly; it must be split into Java-only code before any part is migrated.
 
-These omissions are deliberate. Copying these modules without their UI, security checks, or supporting dependencies would create incomplete or unsafe features. No Bedrock implementation or Bedrock dependency is being added.
+These omissions are deliberate. Copying these modules without their UI, security checks, or supporting dependencies would create incomplete or unsafe features. The redesign branch currently has automated Java helper/UI syntax checks; Android build and physical-device testing must still be confirmed for the latest commit. No Bedrock implementation or Bedrock dependency is being added.
