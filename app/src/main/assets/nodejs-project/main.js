@@ -57,6 +57,7 @@ const botdutaDir = path.join(__dirname, 'botduta')
 // Java-only helpers ported from MC-APK; Bedrock modules are intentionally excluded.
 const { attachJavaConnectionWatch } = require('./botduta/java/connection-watch')
 const { attachJavaEnchantments } = require('./botduta/java/enchantments')
+const { createJavaChatActions } = require('./botduta/java/chat-actions')
 
 try { fs.mkdirSync(dataDir, { recursive: true }) } catch (_) {}
 
@@ -1167,6 +1168,18 @@ async function runConnection(entry, profile) {
       })
     }
     entry.chatHistory = entry.chatHistory || []
+    const javaChatClientSessionId = crypto.randomUUID()
+    entry.javaChatActions = createJavaChatActions(bot, {
+      clientSessionId: javaChatClientSessionId,
+      isCurrent: isCurrentBot,
+      canInteract: () => isBotOnline(bot),
+      onSession: session => { if (isCurrentBot()) entry.javaChatSession = session }
+    })
+    entry.javaChatLatest = null
+    bot.on('message', message => {
+      if (!isCurrentBot()) return
+      try { entry.javaChatLatest = entry.javaChatActions.decorate(message) } catch (_) { entry.javaChatLatest = null }
+    })
     if (!(entry.reconnectAttempt > 0)) {
       console.log(`[BOT] Starting ${profile.username} @ ${options.host}${options.port ? ':' + options.port : ''} auth=${options.auth} version=${options.version === false ? 'auto' : options.version}`)
     }
@@ -1232,7 +1245,12 @@ async function runConnection(entry, profile) {
     bot.on('messagestr', async message => {
       if (!isCurrentBot()) return
       const text = cleanText(String(message))
-      entry.chatHistory.push({ time: logTimestamp(), text })
+      const rich = entry.javaChatLatest && entry.javaChatLatest.text === text ? entry.javaChatLatest : null
+      entry.javaChatLatest = null
+      entry.chatHistory.push({
+        time: logTimestamp(), text,
+        ...(rich ? { spans: rich.spans, clientSessionId: rich.clientSessionId, sessionId: rich.sessionId } : {})
+      })
       if (entry.chatHistory.length > 200) entry.chatHistory.splice(0, entry.chatHistory.length - 200)
       entry.lastChat = text
       pushChatEntry(profile.username, text)
@@ -1712,7 +1730,7 @@ const server = http.createServer(async (req, res) => {
       const profile = bots.find(x => x.id === id)
       if (!profile) return sendJson(res, 404, { ok: false, error: 'Profil bot tidak ditemukan' })
       const entry = live.get(id)
-      return sendJson(res, 200, { ok: true, bot: serializeBot(profile), chatHistory: entry?.chatHistory || [], lastChat: entry?.lastChat || '' })
+      return sendJson(res, 200, { ok: true, bot: serializeBot(profile), chatHistory: entry?.chatHistory || [], lastChat: entry?.lastChat || '', javaChatSession: entry?.javaChatSession || null })
     }
     if (req.method === 'DELETE' && botDetailMatch) {
       const id = decodeURIComponent(botDetailMatch[1])
@@ -1815,6 +1833,18 @@ const server = http.createServer(async (req, res) => {
       bot.chat(message)
       console.log(`[CHAT] ${profile.username}: ${message}`)
       return sendJson(res, 200, { ok: true })
+    }
+
+    // Execute only server-issued, session-bound Java chat click actions.
+    if (req.method === 'POST' && pathname === '/chat/action') {
+      const b = await readJsonBody(req)
+      const profile = (b.id && bots.find(x => x.id === b.id)) || findProfileByName(b.username)
+      if (!profile) return sendJson(res, 404, { ok: false, error: 'Profil bot tidak ditemukan' })
+      const entry = live.get(profile.id)
+      const actions = entry?.javaChatActions
+      if (!actions) return sendJson(res, 409, { ok: false, error: 'Sesi chat Java tidak tersedia' })
+      const ok = actions.execute(b.sessionId, b.actionId, b.clientSessionId)
+      return sendJson(res, ok ? 200 : 409, { ok, error: ok ? null : 'Aksi chat kedaluwarsa atau tidak diizinkan' })
     }
 
     // ---- Console ----
