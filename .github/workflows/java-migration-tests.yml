@@ -1,0 +1,21 @@
+name: Java migration checks
+
+on:
+  push:
+    branches:
+      - migration/mc-apk-java-only
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  java-helper-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test migrated Java helpers
+        working-directory: app/src/main/assets/nodejs-project
+        run: npm run test:java-migration
