@@ -60,6 +60,7 @@ const { attachJavaEnchantments } = require('./botduta/java/enchantments')
 const { createJavaChatActions } = require('./botduta/java/chat-actions')
 const { attachJavaInventoryReadiness } = require('./botduta/java/inventory-readiness')
 const { attachNearbyPlayerAlerts } = require('./botduta/java/nearby-players')
+const { javaKickReason } = require('./botduta/java/kick-reason')
 
 try { fs.mkdirSync(dataDir, { recursive: true }) } catch (_) {}
 
@@ -1296,7 +1297,7 @@ async function runConnection(entry, profile) {
     bot.on('kicked', reason => {
       if (!isCurrentBot()) return
       entry.status = 'KICKED'
-      entry.message = 'Dikeluarkan server: ' + cleanText(typeof reason === 'string' ? reason : JSON.stringify(reason)).slice(0, 500)
+      entry.message = 'Dikeluarkan server: ' + javaKickReason(reason).slice(0, 500)
       console.warn(`[${profile.username}] KICKED:`, entry.message)
     })
     bot.on('end', reason => handleBotEnd(entry, profile, bot, reason))
