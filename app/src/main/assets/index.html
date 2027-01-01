@@ -275,6 +275,13 @@ body{
  .stat b{font-size:15px}
 }
 
+
+.java-chat-messages{display:grid;gap:8px;margin-top:12px;max-height:360px;overflow:auto}
+.java-chat-message{padding:10px 12px;border:1px solid #243943;border-radius:12px;background:#0b151b}
+.java-chat-time{font-size:9px;color:#78918f;margin-bottom:5px}
+.java-chat-text{font-size:12px;line-height:1.65;color:#d9e7e2;overflow-wrap:anywhere;white-space:pre-wrap}
+.java-chat-action{display:inline;margin:2px 3px;padding:3px 8px;border-radius:8px;border:1px solid #2c8965;background:#123a2c;color:#83edbf;font:inherit;font-weight:800}
+.java-chat-action:active{background:#1b6448}
 </style>
 </head>
 <body>
@@ -449,6 +456,13 @@ body{
       <input id="chatInput" class="ctl" aria-label="Pesan atau perintah chat" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Tulis pesan…" onkeydown="if(event.key==='Enter'){sendQuickChat()}">
       <button class="btn primary" style="padding:11px 15px" onclick="sendQuickChat()">Chat</button>
     </div>
+  </div>
+
+  <div class="config-card" style="margin-top:12px">
+    <div class="hero-row"><h3 style="margin:0">Chat interaktif Java</h3><button class="btn" type="button" onclick="refreshJavaChat()">Muat chat</button></div>
+    <p>Pesan server yang memiliki tombol aksi akan ditampilkan sebagai kontrol. Perintah hanya dikirim setelah kamu menekan tombol dan mengonfirmasi.</p>
+    <div id="javaChatStatus" class="hint">Pilih bot lalu muat chat.</div>
+    <div id="javaChatMessages" class="java-chat-messages"><div class="empty">Belum ada pesan.</div></div>
   </div>
 
   </div>
@@ -1217,6 +1231,73 @@ function sendConsoleCommand(){
   sendConsoleCommandText(text);
 }
 function runQuick(cmd){sendConsoleCommandText(cmd)}
+/* ---------- Java rich chat actions ---------- */
+function appendJavaChatMessage(container, entry, botId){
+  const row=document.createElement('div');
+  row.className='java-chat-message';
+  const meta=document.createElement('div');
+  meta.className='java-chat-time';
+  meta.textContent=(entry.time||'').slice(11,19);
+  row.appendChild(meta);
+  const body=document.createElement('div');
+  body.className='java-chat-text';
+  const message=String(entry.text||'');
+  const spans=(Array.isArray(entry.spans)?entry.spans:[])
+    .filter(s=>s&&Number.isInteger(s.start)&&Number.isInteger(s.end)&&s.start>=0&&s.end>s.start&&s.end<=message.length)
+    .sort((a,b)=>a.start-b.start);
+  let cursor=0;
+  for(const span of spans){
+    if(span.start<cursor)continue;
+    if(span.start>cursor)body.appendChild(document.createTextNode(message.slice(cursor,span.start)));
+    const label=message.slice(span.start,span.end);
+    if(span.type==='run_command'&&span.actionId&&entry.sessionId&&entry.clientSessionId){
+      const action=document.createElement('button');
+      action.type='button';action.className='java-chat-action';
+      action.textContent=label||'Aksi server';
+      action.title='Jalankan aksi yang dikirim server';
+      action.addEventListener('click',()=>executeJavaChatAction(botId,entry.sessionId,entry.clientSessionId,span.actionId,label));
+      body.appendChild(action);
+    }else body.appendChild(document.createTextNode(label));
+    cursor=span.end;
+  }
+  if(cursor<message.length)body.appendChild(document.createTextNode(message.slice(cursor)));
+  row.appendChild(body);
+  container.appendChild(row);
+}
+async function refreshJavaChat(){
+  const select=document.getElementById('chatBotSelect');
+  const messages=document.getElementById('javaChatMessages');
+  const status=document.getElementById('javaChatStatus');
+  if(!select||!select.value||!messages)return;
+  messages.innerHTML='';
+  if(status)status.textContent='Mengambil chat bot…';
+  try{
+    const detail=await api('/bots/'+encodeURIComponent(select.value));
+    const history=Array.isArray(detail.chatHistory)?detail.chatHistory:[];
+    const rows=history.slice(-60);
+    for(const entry of rows)appendJavaChatMessage(messages,entry,select.value);
+    if(!rows.length)messages.innerHTML='<div class="empty">Belum ada pesan dari bot ini.</div>';
+    const session=detail.javaChatSession;
+    if(status)status.textContent=session?.manualReady
+      ? 'Sesi Java aktif. Tombol aksi hanya berlaku untuk sesi pesan yang masih valid.'
+      : 'Bot belum online atau sesi chat belum siap. Pesan lama tetap bisa dibaca, tetapi aksinya tidak dapat dijalankan.';
+  }catch(error){
+    if(status)status.textContent='Gagal memuat chat: '+error.message;
+    messages.innerHTML='<div class="empty">Chat belum dapat dimuat.</div>';
+  }
+}
+async function executeJavaChatAction(botId,sessionId,clientSessionId,actionId,label){
+  if(!confirm('Jalankan aksi dari server'+(label?' ('+label+')':'')+'?'))return;
+  try{
+    await api('/chat/action',{method:'POST',body:JSON.stringify({id:botId,sessionId,clientSessionId,actionId})});
+    toast('Aksi chat dikirim');
+    setTimeout(refreshJavaChat,250);
+  }catch(error){
+    toast('Aksi tidak dijalankan: '+error.message);
+    refreshJavaChat();
+  }
+}
+
 async function sendQuickChat(){
   const sel=document.getElementById('chatBotSelect');
   const input=document.getElementById('chatInput');
