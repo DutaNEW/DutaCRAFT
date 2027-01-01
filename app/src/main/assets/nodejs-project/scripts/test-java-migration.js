@@ -64,6 +64,8 @@ test('connection diagnostics omit packet payloads and clean listeners on login',
     diagnosticMs: 1,
     onLog: value => { diagnostic = value }
   })
+  assert.equal(watch.getSnapshot().state, 'login')
+  assert.equal(watch.getSnapshot().version, '1.21.4')
   client.emit('packet', { password: 'DO_NOT_LOG_THIS' }, { name: 'login_success' })
   await new Promise(resolve => setTimeout(resolve, 10))
   assert.match(diagnostic, /login_success/)
@@ -158,6 +160,7 @@ test('redesigned Android UI scripts parse and expose safe Java chat controls', (
   assert.ok(scripts.length > 0, 'index.html should contain the app scripts')
   scripts.forEach((match, index) => new vm.Script(match[1], { filename: 'index.html:inline-' + index }))
   assert.match(html, /id="javaChatMessages"/)
+  assert.match(html, /javaConnection/)
   assert.match(html, /function refreshJavaChat\\(\\)/)
   assert.match(html, /function executeJavaChatAction\\(/)
   assert.match(html, /api\\('\\/chat\\/action'/)
