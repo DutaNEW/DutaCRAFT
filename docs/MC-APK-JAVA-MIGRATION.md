@@ -61,6 +61,7 @@ Do not exclude `java-realms.js` merely because its filename contains â€œrealmsâ€
 - [x] Port Java chat click actions with one-time, session-bound command execution and expose them through the HTTP API.
 - [x] Port Java inventory readiness and briefly wait for the authoritative inventory packet before resuming tasks (5-second fallback).
 - [x] Port passive nearby-player alerts with a per-bot HTTP configuration endpoint; disabled by default.
+- [x] Port an Indonesian Java kick-reason renderer for vanilla translation components and integrate it into the bot kicked event.
 - [x] Integrate the helpers into the Android runtime's Mineflayer connection lifecycle.
 - [x] Add focused Node tests and a branch CI workflow, including a syntax check of the runtime entry point.
 - [ ] Continue porting additional Java-only features after their API/dependency mapping.
@@ -71,13 +72,15 @@ Do not exclude `java-realms.js` merely because its filename contains â€œrealmsâ€
 
 ## Current limitation
 
-This is an initial migration audit, not a completed engine port. No MC-APK runtime files have been copied into DutaCRAFT yet. The next implementation step is the import/dependency map; copying the 300 KB monolithic source entry point wholesale would create a broken bridge and risk importing Bedrock behavior.
+This is a partial migration, not a completed engine port. Selected Java helper logic has been adapted into DutaCRAFT; the MC-APK entry point and incompatible bridge are not copied. The next implementation step is the import/dependency map; copying the 300 KB monolithic source entry point wholesale would create a broken bridge and risk importing Bedrock behavior.
 
 
 ## Not yet ported
 
 The following source areas remain intentionally out of this checkpoint:
 - Java dialogs/forms: require a matching WebView form renderer and submit UI before enabling server-provided forms.
+- Java version hints: parser and supported-version selection still need to be adapted to DutaCRAFT's version selector and retry lifecycle.
+- Java left/right click: depends on compatible world raycasting and interaction policy modules; must not be copied without validating Mineflayer's pinned forks.
 - Java server transfer: requires reconnect handoff, cookie preservation, destination approval, and saved-auth policy integration.
 - Java proxy transport: requires a secure proxy configuration surface and lifecycle wiring.
 - Java scene/click and AI/verification helpers: depend on additional scene, navigation, or AI subsystems not present in the Android runtime.
