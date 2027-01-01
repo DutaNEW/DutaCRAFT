@@ -18,7 +18,7 @@ function attachJavaConnectionWatch(bot, callbacks = {}) {
   const state = () => states.has(client?.state) ? client.state : 'unknown'
   const version = () => {
     const value = String(client?.version || bot.version || '')
-    return /^\\d{1,2}\\.\\d{1,2}(?:\\.\\d{1,2})?$/.test(value) ? value : 'auto'
+    return /^\d{1,2}\.\d{1,2}(?:\.\d{1,2})?$/.test(value) ? value : 'auto'
   }
   const snapshot = () => ({
     phase, state: state(), version: version(), tcpConnected: connected,
