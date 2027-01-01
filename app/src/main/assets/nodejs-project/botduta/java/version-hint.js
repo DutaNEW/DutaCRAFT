@@ -1,6 +1,7 @@
 'use strict'
 
 // Detect the Minecraft version requested by a Java server's kick message.
+// The caller owns retry state so each requested target is attempted at most once.
 const VERSION = '(?<![\\d.])\\d{1,2}\\.\\d{1,2}(?:\\.(?:\\d{1,2}|x))?(?!\\d|\\.\\d)'
 const LIST = VERSION + '(?:\\s*(?:,|-|–|/|to|or|and)\\s*' + VERSION + '){0,64}'
 const ASK = "(?:I['’]?m still on|please use)"
