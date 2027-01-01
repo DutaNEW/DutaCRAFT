@@ -54,6 +54,14 @@ const settingsFile = path.join(dataDir, 'botduta-settings.json')
 const consoleLogFile = path.join(dataDir, 'botduta-console.log')
 const botdutaDir = path.join(__dirname, 'botduta')
 
+// Java-only helpers ported from MC-APK; Bedrock modules are intentionally excluded.
+const { attachJavaConnectionWatch } = require('./botduta/java/connection-watch')
+const { attachJavaEnchantments } = require('./botduta/java/enchantments')
+const { createJavaChatActions } = require('./botduta/java/chat-actions')
+const { attachJavaInventoryReadiness } = require('./botduta/java/inventory-readiness')
+const { attachNearbyPlayerAlerts } = require('./botduta/java/nearby-players')
+const { javaKickReason } = require('./botduta/java/kick-reason')
+
 try { fs.mkdirSync(dataDir, { recursive: true }) } catch (_) {}
 
 // Token autentikasi API lokal (per instalasi, hanya di folder privat
@@ -1135,6 +1143,27 @@ async function runConnection(entry, profile) {
     const isCurrentBot = () => entry.bot === bot
     bot._botDutaOptions = profile
 
+    // Track Java login admission without inspecting credentials or chat contents.
+    entry.javaConnectionWatch = attachJavaConnectionWatch(bot, {
+      isCurrent: isCurrentBot,
+      diagnosticMs: 5000,
+      timeoutMs: 60000,
+      onLog: detail => console.log(`[${profile.username}] Java connection diagnostics: ${detail}`),
+      onTimeout: error => {
+        if (!isCurrentBot()) return
+        console.warn(`[${profile.username}] ${error.message}`)
+      }
+    })
+    // Support modern Java item enchantment components used by 26.x protocols.
+    attachJavaEnchantments(bot)
+    entry.javaInventoryReadiness = attachJavaInventoryReadiness(bot)
+    bot.once('end', () => entry.javaInventoryReadiness?.dispose())
+    entry.javaNearbyAlerts = attachNearbyPlayerAlerts(bot, {
+      enabled: false, radius: 16, isCurrent: isCurrentBot
+    }, alert => {
+      console.info(`[${profile.username}] Pemain terdeteksi dekat: ${alert.playerName} (${Math.round(alert.distance * 10) / 10} blok)`)
+    })
+
     // Buffer pesan sebelum spawn dipasang helper engine autologin (prompt
     // server sering tiba saat join, sebelum event 'spawn' Mineflayer).
     try {
@@ -1149,6 +1178,18 @@ async function runConnection(entry, profile) {
       })
     }
     entry.chatHistory = entry.chatHistory || []
+    const javaChatClientSessionId = crypto.randomUUID()
+    entry.javaChatActions = createJavaChatActions(bot, {
+      clientSessionId: javaChatClientSessionId,
+      isCurrent: isCurrentBot,
+      canInteract: () => isBotOnline(bot),
+      onSession: session => { if (isCurrentBot()) entry.javaChatSession = session }
+    })
+    entry.javaChatLatest = null
+    bot.on('message', message => {
+      if (!isCurrentBot()) return
+      try { entry.javaChatLatest = entry.javaChatActions.decorate(message) } catch (_) { entry.javaChatLatest = null }
+    })
     if (!(entry.reconnectAttempt > 0)) {
       console.log(`[BOT] Starting ${profile.username} @ ${options.host}${options.port ? ':' + options.port : ''} auth=${options.auth} version=${options.version === false ? 'auto' : options.version}`)
     }
@@ -1205,6 +1246,15 @@ async function runConnection(entry, profile) {
         }
       }
       if (!isBotOnline(bot)) return
+      // Wait briefly for the authoritative Java inventory packet before resuming inventory tasks.
+      if (entry.javaInventoryReadiness && !entry.javaInventoryReadiness.isReady()) {
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve, 5000)
+          const deferred = entry.javaInventoryReadiness.defer(() => { clearTimeout(timer); resolve() })
+          if (!deferred) { clearTimeout(timer); resolve() }
+        })
+      }
+      if (!isBotOnline(bot)) return
       // Pulihkan fitur yang sebelumnya aktif (attack/autobuy/fishing/macro)
       try { await engines.resumeManager.resumeFeatures(bot) } catch (e) { console.error(`[${profile.username}] Recovery gagal:`, e.message) }
       // Koneksi stabil -> reset hitungan reconnect.
@@ -1214,7 +1264,12 @@ async function runConnection(entry, profile) {
     bot.on('messagestr', async message => {
       if (!isCurrentBot()) return
       const text = cleanText(String(message))
-      entry.chatHistory.push({ time: logTimestamp(), text })
+      const rich = entry.javaChatLatest && entry.javaChatLatest.text === text ? entry.javaChatLatest : null
+      entry.javaChatLatest = null
+      entry.chatHistory.push({
+        time: logTimestamp(), text,
+        ...(rich ? { spans: rich.spans, clientSessionId: rich.clientSessionId, sessionId: rich.sessionId } : {})
+      })
       if (entry.chatHistory.length > 200) entry.chatHistory.splice(0, entry.chatHistory.length - 200)
       entry.lastChat = text
       pushChatEntry(profile.username, text)
@@ -1242,7 +1297,7 @@ async function runConnection(entry, profile) {
     bot.on('kicked', reason => {
       if (!isCurrentBot()) return
       entry.status = 'KICKED'
-      entry.message = 'Dikeluarkan server: ' + cleanText(typeof reason === 'string' ? reason : JSON.stringify(reason)).slice(0, 500)
+      entry.message = 'Dikeluarkan server: ' + javaKickReason(reason).slice(0, 500)
       console.warn(`[${profile.username}] KICKED:`, entry.message)
     })
     bot.on('end', reason => handleBotEnd(entry, profile, bot, reason))
@@ -1694,7 +1749,7 @@ const server = http.createServer(async (req, res) => {
       const profile = bots.find(x => x.id === id)
       if (!profile) return sendJson(res, 404, { ok: false, error: 'Profil bot tidak ditemukan' })
       const entry = live.get(id)
-      return sendJson(res, 200, { ok: true, bot: serializeBot(profile), chatHistory: entry?.chatHistory || [], lastChat: entry?.lastChat || '' })
+      return sendJson(res, 200, { ok: true, bot: serializeBot(profile), chatHistory: entry?.chatHistory || [], lastChat: entry?.lastChat || '', javaChatSession: entry?.javaChatSession || null, nearbyPlayerAlerts: entry?.javaNearbyAlerts ? entry.javaNearbySettings || { enabled: false, radius: 16 } : null })
     }
     if (req.method === 'DELETE' && botDetailMatch) {
       const id = decodeURIComponent(botDetailMatch[1])
@@ -1784,6 +1839,20 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // Configure passive Java nearby-player alerts per bot.
+    const nearbyMatch = pathname.match(/^\/bots\/([^/]+)\/nearby-alerts$/)
+    if (req.method === 'POST' && nearbyMatch) {
+      const id = decodeURIComponent(nearbyMatch[1])
+      const entry = live.get(id)
+      if (!entry?.javaNearbyAlerts) return sendJson(res, 409, { ok: false, error: 'Bot tidak sedang online' })
+      const b = await readJsonBody(req)
+      const radius = Number(b.radius ?? 16)
+      if (!Number.isInteger(radius) || radius < 4 || radius > 64) return sendJson(res, 400, { ok: false, error: 'Radius harus 4 sampai 64 blok' })
+      entry.javaNearbySettings = { enabled: b.enabled === true, radius }
+      entry.javaNearbyAlerts.update(entry.javaNearbySettings)
+      return sendJson(res, 200, { ok: true, nearbyPlayerAlerts: entry.javaNearbySettings })
+    }
+
     // ---- Quick chat ke satu bot ----
     if (req.method === 'POST' && pathname === '/chat') {
       const b = await readJsonBody(req)
@@ -1797,6 +1866,18 @@ const server = http.createServer(async (req, res) => {
       bot.chat(message)
       console.log(`[CHAT] ${profile.username}: ${message}`)
       return sendJson(res, 200, { ok: true })
+    }
+
+    // Execute only server-issued, session-bound Java chat click actions.
+    if (req.method === 'POST' && pathname === '/chat/action') {
+      const b = await readJsonBody(req)
+      const profile = (b.id && bots.find(x => x.id === b.id)) || findProfileByName(b.username)
+      if (!profile) return sendJson(res, 404, { ok: false, error: 'Profil bot tidak ditemukan' })
+      const entry = live.get(profile.id)
+      const actions = entry?.javaChatActions
+      if (!actions) return sendJson(res, 409, { ok: false, error: 'Sesi chat Java tidak tersedia' })
+      const ok = actions.execute(b.sessionId, b.actionId, b.clientSessionId)
+      return sendJson(res, ok ? 200 : 409, { ok, error: ok ? null : 'Aksi chat kedaluwarsa atau tidak diizinkan' })
     }
 
     // ---- Console ----
