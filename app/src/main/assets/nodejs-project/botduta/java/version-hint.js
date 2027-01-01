@@ -8,6 +8,7 @@ const ASK = "(?:I['’]?m still on|please use)"
 const REFUSED = new RegExp('\\b(?:outdated|incompatible) (?:client|server)\\s?[!.:,]?\\s{0,4}' + ASK + '\\s{1,4}(?:[a-z]{1,20}\\s){0,2}(' + LIST + ')', 'i')
 const BARE = new RegExp('(?:^|[\\r\\n!.:]\\s{0,4})' + ASK + '\\s{1,4}(?:(?:minecraft|java|version|client)\\s){0,3}(' + LIST + ')\\s{0,4}[!.]?\\s{0,4}(?:$|[\\r\\n])', 'i')
 const CHECKED = /This server is version (.{1,1000}?), you are using version (\S{1,32}?), please specify/
+const LOCALIZED = new RegExp('(?:gunakan versi|server menggunakan versi)\\s*(' + VERSION + ')', 'i')
 
 function parseVersionRefusal(message) {
   const text = String(message ?? '').slice(0, 2000)
@@ -18,6 +19,8 @@ function parseVersionRefusal(message) {
   }
   const refused = REFUSED.exec(text)
   if (refused) return { wanted: refused[1] }
+  const localized = LOCALIZED.exec(text)
+  if (localized) return { wanted: localized[1] }
   const bare = BARE.exec(text)
   return bare && { wanted: bare[1], bare: true }
 }
