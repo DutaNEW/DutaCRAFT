@@ -6,6 +6,7 @@ const { readItemEnchantments, attachJavaEnchantments } = require('../botduta/jav
 const { attachJavaConnectionWatch } = require('../botduta/java/connection-watch')
 const { createJavaChatActions } = require('../botduta/java/chat-actions')
 const { attachJavaInventoryReadiness } = require('../botduta/java/inventory-readiness')
+const { attachNearbyPlayerAlerts } = require('../botduta/java/nearby-players')
 
 const registry = {
   enchantments: [{ name: 'sharpness' }, { name: 'unbreaking' }],
@@ -105,4 +106,29 @@ test('inventory readiness defers exactly once until authoritative window items a
   assert.equal(readiness.defer(() => calls++), false)
   assert.equal(calls, 1)
   readiness.dispose()
+})
+
+test('nearby-player alerts stay disabled until explicitly enabled', () => {
+  const bot = new EventEmitter()
+  bot.username = 'DutaBot'
+  bot.entity = { id: 1, position: { x: 0, y: 64, z: 0 } }
+  bot.entities = {
+    2: { id: 2, type: 'player', username: 'OtherPlayer', position: { x: 3, y: 64, z: 0 } }
+  }
+  bot.players = { OtherPlayer: { uuid: 'player-uuid', entity: bot.entities[2] } }
+  let alerts = 0
+  const intervals = []
+  const timers = {
+    now: () => 100000,
+    setInterval: fn => { intervals.push(fn); return intervals.length },
+    clearInterval: () => {}
+  }
+  const watcher = attachNearbyPlayerAlerts(bot, { enabled: false, radius: 8 }, () => alerts++, timers)
+  bot.emit('spawn')
+  assert.equal(alerts, 0)
+  watcher.update({ enabled: true, radius: 8 })
+  assert.equal(alerts, 1)
+  watcher.update({ enabled: false, radius: 8 })
+  assert.equal(alerts, 1)
+  watcher.dispose()
 })
