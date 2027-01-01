@@ -3,7 +3,7 @@ name: Java migration checks
 on:
   push:
     branches:
-      - migration/mc-apk-java-only
+      - rebuild/mc-apk-full-ui
   pull_request:
     branches:
       - main
