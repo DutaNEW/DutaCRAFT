@@ -1,12 +1,11 @@
 'use strict'
 
 // Detect the Minecraft version requested by a Java server's kick message.
-// Keep parsing strict: arbitrary numbers in unrelated kick text are not hints.
-const VERSION = String.raw\`(?<![\\d.])\\d{1,2}\\.\\d{1,2}(?:\\.(?:\\d{1,2}|x))?(?!\\d|\\.\\d)\`
-const LIST = String.raw\`${VERSION}(?:\\s*(?:,|-|–|/|to|or|and)\\s*${VERSION}){0,64}\`
-const ASK = String.raw\`(?:I['’]?m still on|please use)\`
-const REFUSED = new RegExp(String.raw\`\\b(?:outdated|incompatible) (?:client|server)\\s?[!.:,]?\\s{0,4}${ASK}\\s{1,4}(?:[a-z]{1,20}\\s){0,2}(${LIST})\`, 'i')
-const BARE = new RegExp(String.raw\`(?:^|[\\r\\n!.:]\\s{0,4})${ASK}\\s{1,4}(?:(?:minecraft|java|version|client)\\s){0,3}(${LIST})\\s{0,4}[!.]?\\s{0,4}(?:$|[\\r\\n])\`, 'i')
+const VERSION = '(?<![\\d.])\\d{1,2}\\.\\d{1,2}(?:\\.(?:\\d{1,2}|x))?(?!\\d|\\.\\d)'
+const LIST = VERSION + '(?:\\s*(?:,|-|–|/|to|or|and)\\s*' + VERSION + '){0,64}'
+const ASK = "(?:I['’]?m still on|please use)"
+const REFUSED = new RegExp('\\b(?:outdated|incompatible) (?:client|server)\\s?[!.:,]?\\s{0,4}' + ASK + '\\s{1,4}(?:[a-z]{1,20}\\s){0,2}(' + LIST + ')', 'i')
+const BARE = new RegExp('(?:^|[\\r\\n!.:]\\s{0,4})' + ASK + '\\s{1,4}(?:(?:minecraft|java|version|client)\\s){0,3}(' + LIST + ')\\s{0,4}[!.]?\\s{0,4}(?:$|[\\r\\n])', 'i')
 const CHECKED = /This server is version (.{1,1000}?), you are using version (\\S{1,32}?), please specify/
 
 function parseVersionRefusal(message) {
@@ -33,7 +32,7 @@ function createVersionResolver(options = {}) {
   const supportedFor = token => {
     if (token.endsWith('.x')) {
       const family = token.slice(0, -2)
-      return testedVersions.filter(version => version === family || version.startsWith(\`${family}.\`))
+      return testedVersions.filter(version => version === family || version.startsWith(family + '.'))
     }
     const protocol = protocolOf(token)
     if (protocol == null) return []
@@ -52,8 +51,10 @@ function versionRefusal(message, options = {}) {
   if (!tokens.length) return null
   let resolver
   try { resolver = createVersionResolver(options) } catch (_) {
-    return { reason: 'Server meminta versi Minecraft tertentu, tetapi daftar versi yang didukung tidak dapat diperiksa.',
-      englishReason: 'The server requested a specific Minecraft version, but supported versions could not be checked.' }
+    return {
+      reason: 'Server meminta versi Minecraft tertentu, tetapi daftar versi yang didukung tidak dapat diperiksa.',
+      englishReason: 'The server requested a specific Minecraft version, but supported versions could not be checked.'
+    }
   }
   const { protocolOf, supportedFor } = resolver
   const supported = tokens.flatMap(supportedFor).sort((a, b) => protocolOf(a) - protocolOf(b))
@@ -62,8 +63,8 @@ function versionRefusal(message, options = {}) {
     if (refusal.bare) return null
     const wanted = tokens.at(-1)
     return {
-      reason: \`Server meminta Minecraft \${wanted}, tetapi versi itu belum didukung oleh aplikasi.\`,
-      englishReason: \`This server wants Minecraft \${wanted}, but the app does not support it yet.\`
+      reason: 'Server meminta Minecraft ' + wanted + ', tetapi versi itu belum didukung oleh aplikasi.',
+      englishReason: 'This server wants Minecraft ' + wanted + ', but the app does not support it yet.'
     }
   }
   const used = Number.isInteger(options.protocol) ? options.protocol : refusal.used ? protocolOf(refusal.used) : null
@@ -73,14 +74,14 @@ function versionRefusal(message, options = {}) {
   })
   if (covered) {
     return {
-      reason: \`Server meminta \${target}, tetapi bot sudah memakai protokol yang sesuai. Pilih versi lain di pengaturan bot jika masih ditolak.\`,
-      englishReason: \`The server wants \${target}, but the bot already used a matching protocol. Try another version in bot settings.\`
+      reason: 'Server meminta ' + target + ', tetapi bot sudah memakai protokol yang sesuai. Pilih versi lain di pengaturan bot jika masih ditolak.',
+      englishReason: 'The server wants ' + target + ', but the bot already used a matching protocol. Try another version in bot settings.'
     }
   }
   return {
     ...(options.auto ? { retryVersion: target } : {}),
-    reason: \`Server meminta Minecraft \${target}. \${options.auto ? 'Aplikasi akan mencoba versi ini sekali.' : 'Pilih versi ini di pengaturan bot.'}\`,
-    englishReason: \`This server wants Minecraft \${target}. ${options.auto ? 'The app will retry once.' : 'Choose this version in bot settings.'}\`
+    reason: 'Server meminta Minecraft ' + target + '. ' + (options.auto ? 'Aplikasi akan mencoba versi ini sekali.' : 'Pilih versi ini di pengaturan bot.'),
+    englishReason: 'This server wants Minecraft ' + target + '. ' + (options.auto ? 'The app will retry once.' : 'Choose this version in bot settings.')
   }
 }
 
