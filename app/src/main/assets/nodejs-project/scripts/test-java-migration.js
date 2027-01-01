@@ -7,6 +7,7 @@ const { attachJavaConnectionWatch } = require('../botduta/java/connection-watch'
 const { createJavaChatActions } = require('../botduta/java/chat-actions')
 const { attachJavaInventoryReadiness } = require('../botduta/java/inventory-readiness')
 const { attachNearbyPlayerAlerts } = require('../botduta/java/nearby-players')
+const { javaKickReason } = require('../botduta/java/kick-reason')
 
 const registry = {
   enchantments: [{ name: 'sharpness' }, { name: 'unbreaking' }],
@@ -131,4 +132,17 @@ test('nearby-player alerts stay disabled until explicitly enabled', () => {
   watcher.update({ enabled: false, radius: 8 })
   assert.equal(alerts, 1)
   watcher.dispose()
+})
+
+
+test('Java kick reason renders Indonesian vanilla translation components', () => {
+  assert.equal(javaKickReason({ translate: 'multiplayer.disconnect.outdated_client', with: ['26.4'] }),
+    'Versi client terlalu lama. Gunakan versi 26.4.')
+  assert.equal(javaKickReason({ translate: 'multiplayer.disconnect.not_whitelisted' }),
+    'Akun ini tidak terdaftar di whitelist server.')
+})
+
+test('Java kick reason safely handles plain and malformed text', () => {
+  assert.equal(javaKickReason('Disconnected by server'), 'Disconnected by server')
+  assert.equal(javaKickReason('{not valid json'), '{not valid json')
 })
