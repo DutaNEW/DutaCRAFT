@@ -61,6 +61,7 @@ const { createJavaChatActions } = require('./botduta/java/chat-actions')
 const { attachJavaInventoryReadiness } = require('./botduta/java/inventory-readiness')
 const { attachNearbyPlayerAlerts } = require('./botduta/java/nearby-players')
 const { javaKickReason } = require('./botduta/java/kick-reason')
+const { versionRefusal: javaVersionRefusal } = require('./botduta/java/version-hint')
 
 try { fs.mkdirSync(dataDir, { recursive: true }) } catch (_) {}
 
@@ -1121,9 +1122,11 @@ async function runConnection(entry, profile) {
 
     // Versi per bot: string spesifik menang. false/'auto'/kosong = ikuti
     // pengaturan global Config (yang juga bisa false = deteksi otomatis).
-    const version = (profile.minecraftVersion === undefined || profile.minecraftVersion === '' || profile.minecraftVersion === 'auto' || profile.minecraftVersion === false)
+    const retryVersion = entry.javaVersionRetryTarget || null
+    const version = retryVersion || ((profile.minecraftVersion === undefined || profile.minecraftVersion === '' || profile.minecraftVersion === 'auto' || profile.minecraftVersion === false)
       ? settings.app.minecraftVersion
-      : profile.minecraftVersion
+      : profile.minecraftVersion)
+    if (retryVersion) entry.javaVersionRetryTarget = null
     const options = {
       host: resolved.host,
       username: profile.username,
@@ -1203,6 +1206,8 @@ async function runConnection(entry, profile) {
       if (!isCurrentBot()) return
       entry.status = 'LOGGED_IN'
       entry.message = 'Login protokol Minecraft berhasil'
+      entry.javaVersionHint = null
+      entry.javaVersionRetryAttempted = null
       console.log(`[${profile.username}] Login berhasil.`)
     })
     bot.once('spawn', async () => {
@@ -1297,7 +1302,28 @@ async function runConnection(entry, profile) {
     bot.on('kicked', reason => {
       if (!isCurrentBot()) return
       entry.status = 'KICKED'
-      entry.message = 'Dikeluarkan server: ' + javaKickReason(reason).slice(0, 500)
+      const reasonText = javaKickReason(reason).slice(0, 2000)
+      const hint = javaVersionRefusal(reasonText, {
+        auto: options.version === false,
+        protocol: Number.isInteger(bot._client?.protocolVersion) ? bot._client.protocolVersion : null
+      })
+      if (hint) {
+        const canRetry = Boolean(hint.retryVersion && entry.javaVersionRetryAttempted !== hint.retryVersion)
+        if (canRetry) {
+          entry.javaVersionRetryAttempted = hint.retryVersion
+          entry.javaVersionRetryTarget = hint.retryVersion
+        }
+        entry.javaVersionHint = {
+          reason: canRetry || !hint.retryVersion ? hint.reason : hint.reason.replace('Aplikasi akan mencoba versi ini sekali.', 'Percobaan otomatis untuk versi ini sudah digunakan. Pilih versi secara manual.'),
+          targetVersion: hint.retryVersion || null,
+          autoRetry: canRetry,
+          at: Date.now()
+        }
+        entry.message = entry.javaVersionHint.reason
+      } else {
+        entry.javaVersionHint = null
+        entry.message = 'Dikeluarkan server: ' + reasonText.slice(0, 500)
+      }
       console.warn(`[${profile.username}] KICKED:`, entry.message)
     })
     bot.on('end', reason => handleBotEnd(entry, profile, bot, reason))
@@ -1749,7 +1775,7 @@ const server = http.createServer(async (req, res) => {
       const profile = bots.find(x => x.id === id)
       if (!profile) return sendJson(res, 404, { ok: false, error: 'Profil bot tidak ditemukan' })
       const entry = live.get(id)
-      return sendJson(res, 200, { ok: true, bot: serializeBot(profile), chatHistory: entry?.chatHistory || [], lastChat: entry?.lastChat || '', javaChatSession: entry?.javaChatSession || null, javaConnection: entry?.javaConnectionWatch?.getSnapshot?.() || null, nearbyPlayerAlerts: entry?.javaNearbyAlerts ? entry.javaNearbySettings || { enabled: false, radius: 16 } : null })
+      return sendJson(res, 200, { ok: true, bot: serializeBot(profile), chatHistory: entry?.chatHistory || [], lastChat: entry?.lastChat || '', javaChatSession: entry?.javaChatSession || null, javaConnection: entry?.javaConnectionWatch?.getSnapshot?.() || null, javaVersionHint: entry?.javaVersionHint || null, nearbyPlayerAlerts: entry?.javaNearbyAlerts ? entry.javaNearbySettings || { enabled: false, radius: 16 } : null })
     }
     if (req.method === 'DELETE' && botDetailMatch) {
       const id = decodeURIComponent(botDetailMatch[1])
