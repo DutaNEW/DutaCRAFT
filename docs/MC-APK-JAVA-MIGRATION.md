@@ -57,7 +57,10 @@ Do not exclude `java-realms.js` merely because its filename contains â€œrealmsâ€
 - [x] Inspect destination runtime structure and source Node project boundary.
 - [x] Identify the incompatible bridge boundary and Bedrock-only file/dependency families.
 - [ ] Build a source-to-destination module/dependency map from actual imports and call sites.
-- [ ] Port Java-only helpers in small commits with tests.
+- [x] Port Java connection diagnostics and modern enchantment-component compatibility into `botduta/java/`.
+- [x] Integrate both helpers into the Android runtime's Mineflayer connection lifecycle.
+- [x] Add focused Node tests and a branch CI workflow for the migrated helpers.
+- [ ] Continue porting additional Java-only features after their API/dependency mapping.
 - [ ] Add an adapter from selected Java actions/events to DutaCRAFT's local API.
 - [ ] Integrate UI only for features that have a working runtime implementation.
 - [ ] Run Node tests, Android build, and device-level Java Edition smoke tests.
