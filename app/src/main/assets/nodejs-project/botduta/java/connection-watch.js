@@ -20,12 +20,14 @@ function attachJavaConnectionWatch(bot, callbacks = {}) {
     const value = String(client?.version || bot.version || '')
     return /^\\d{1,2}\\.\\d{1,2}(?:\\.\\d{1,2})?$/.test(value) ? value : 'auto'
   }
-  const summary = () => JSON.stringify({
+  const snapshot = () => ({
     phase, state: state(), version: version(), tcpConnected: connected,
     receivedBytes: Number(client?.socket?.bytesRead) || 0,
     sentBytes: Number(client?.socket?.bytesWritten) || 0,
     packets: Object.fromEntries(packets),
+    disposed,
   })
+  const summary = () => JSON.stringify(snapshot())
   const log = () => {
     if (disposed || !current()) return
     const detail = summary()
@@ -90,6 +92,7 @@ function attachJavaConnectionWatch(bot, callbacks = {}) {
   diagnostic.unref?.()
   return {
     dispose,
+    getSnapshot: snapshot,
     awaitServerDialog() {
       if (disposed || !current() || state() !== 'configuration') return
       dialogUntil ??= Date.now() + 300000
