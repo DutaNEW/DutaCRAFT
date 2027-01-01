@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<meta name="theme-color" content="#EAF4E2">
-<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#080d12">
+<meta name="color-scheme" content="dark">
 <title>DutaCRAFT Android</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%208%208%27%3E%3Crect%20width%3D%278%27%20height%3D%278%27%20fill%3D%27%2357B53E%27%2F%3E%3Cg%20fill%3D%27%2313260E%27%3E%3Crect%20x%3D%271%27%20y%3D%272%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%271%27%20y%3D%273%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%272%27%20y%3D%272%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%272%27%20y%3D%273%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%272%27%20y%3D%275%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%272%27%20y%3D%276%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%273%27%20y%3D%273%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%273%27%20y%3D%274%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%273%27%20y%3D%275%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%274%27%20y%3D%273%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%274%27%20y%3D%274%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%274%27%20y%3D%275%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%275%27%20y%3D%272%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%275%27%20y%3D%273%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%275%27%20y%3D%275%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%275%27%20y%3D%276%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%276%27%20y%3D%272%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3Crect%20x%3D%276%27%20y%3D%273%27%20width%3D%271%27%20height%3D%271%27%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
 <style>
@@ -152,6 +152,130 @@ details.config-card.log-panel{margin-top:16px}
 .sticky-save{position:sticky;bottom:82px;z-index:4;box-shadow:0 10px 24px #00000066}
 .config-card[id]{scroll-margin-top:12px}
 #bots .btn[data-add-bot]{position:relative;z-index:2}
+
+/* DutaCRAFT UI Refresh — Obsidian / Emerald */
+:root{
+ color-scheme:dark;
+ --bg:#080d12;--panel:#111a22;--panel2:#17232d;--line:#253642;
+ --muted:#91a4ae;--text:#edf5f3;--blue:#35d399;--green:#35d399;
+ --amber:#f4bd62;--red:#fb7185;--surface:#0d151c;
+}
+html{background:var(--bg);scroll-behavior:smooth}
+body{
+ background:
+  radial-gradient(ellipse at 12% -8%,rgba(24,115,91,.22),transparent 38%),
+  radial-gradient(ellipse at 100% 15%,rgba(34,91,111,.12),transparent 32%),
+  var(--bg);
+ color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+ letter-spacing:-.012em;
+}
+.app{width:min(100%,760px);margin:0 auto;padding:0 16px 112px}
+.top{
+ position:sticky;top:0;z-index:30;margin:0 -16px 22px;padding:13px 18px;
+ background:rgba(8,13,18,.88);backdrop-filter:blur(18px);
+ border-bottom:1px solid rgba(113,145,158,.16);
+}
+.brand{gap:11px}.brand .logo{width:42px;height:42px;border-radius:14px;overflow:hidden;
+ background:#122a25;display:grid;place-items:center;border:1px solid rgba(53,211,153,.25)}
+.brand b{font-size:16px;letter-spacing:.02em;color:#f4fbf8}
+.brand small{font-size:9px;letter-spacing:.16em;color:#7f989f;font-weight:800}
+.avatar{width:38px;height:38px;border-radius:13px;background:#15382e;color:#8af0c5;border:1px solid #28614e;font-weight:900}
+.page{padding:4px 0 18px;animation:pageIn .2s ease both}
+@keyframes pageIn{from{opacity:.55;transform:translateY(5px)}to{opacity:1;transform:none}}
+.eyebrow{font-size:10px;font-weight:900;letter-spacing:.19em;text-transform:uppercase;color:#55dca8;margin:5px 0 7px}
+.heading{font-size:30px;line-height:1.08;letter-spacing:-.055em;font-weight:850;color:#f3faf7}
+.sub{font-size:13px;line-height:1.55;color:#9aabb2;margin-top:8px;max-width:560px}
+.hero,.config-card,.stat,.activity,.server,.notice{
+ background:linear-gradient(145deg,rgba(21,34,43,.98),rgba(13,22,29,.98));
+ border:1px solid var(--line);border-radius:19px;color:var(--text);
+ box-shadow:0 12px 32px rgba(0,0,0,.13);
+}
+.hero{padding:18px;margin-top:19px;border-color:#285243;
+ background:radial-gradient(circle at 100% 0,rgba(53,211,153,.13),transparent 45%),linear-gradient(145deg,#142820,#101a20)}
+.hero-row strong{font-size:14px;font-weight:800}
+.hero p,.config-card p{color:#9aabb2;font-size:12px;line-height:1.55}
+.pill{background:#123c2d;color:#72edb7;border:1px solid #286b50;border-radius:999px;font-size:9px;font-weight:900;letter-spacing:.08em;padding:6px 10px}
+.stats{gap:8px}
+.stat{background:rgba(7,15,20,.42);border-color:rgba(115,155,149,.18);padding:12px 10px;border-radius:13px}
+.stat b{font-size:17px;color:#e9fff5}.stat span{font-size:9px;color:#8da49e}
+.section-head{margin:25px 2px 12px;align-items:center}
+.section-head h2{font-size:15px;font-weight:850;letter-spacing:-.02em;color:#eaf4f0}
+.link{font-size:9px;letter-spacing:.1em;color:#61e5b1;font-weight:900}
+.bot-card,.bot-item,.feature-card,.log,.config-card{border-radius:16px}
+.bot-card,.bot-item,.feature-card{background:linear-gradient(145deg,#14212a,#101920);border:1px solid #263a44}
+.config-card{padding:16px;margin-top:12px}
+.config-card h3{font-size:14px;color:#eaf5f1;font-weight:850}
+.editor-group{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#58dca9;font-weight:900;padding:4px 0 12px;border-bottom:1px solid #263a40;margin:4px 0 14px}
+.field{gap:7px}.field label{font-size:11px;font-weight:750;color:#b9c9c8}
+.ctl,input.ctl,select.ctl,textarea.ctl{
+ color:#eff8f4;background:#0a1319;border:1px solid #2a3e48;border-radius:12px;
+ min-height:44px;padding:11px 12px;font-size:13px;outline:none;
+}
+.ctl:focus{border-color:#39c996;box-shadow:0 0 0 3px rgba(53,211,153,.12)}
+.ctl::placeholder{color:#60737a}
+.hint{font-size:10px;color:#80959b;line-height:1.45}
+.checkrow{color:#b9c9c8;font-size:11px}
+.checkrow input{accent-color:#35d399}
+.btn{
+ background:#17252e;color:#d7e5e1;border:1px solid #30434d;border-radius:12px;
+ min-height:40px;padding:10px 13px;font-size:11px;font-weight:800;
+ transition:transform .15s,border-color .15s,background .15s;
+}
+.btn:active{transform:scale(.98)}
+.btn.primary{background:linear-gradient(135deg,#16845d,#22a875);border-color:#2ac18b;color:#f3fff9;box-shadow:0 6px 18px rgba(17,151,101,.18)}
+.btn.danger{background:#321b23;border-color:#67303d;color:#ff9cac}
+.btn:disabled{opacity:.45}
+.notice{padding:12px 14px;color:#93a7ad;font-size:10px;line-height:1.55;background:#101b22}
+.server{padding:10px 12px;font-size:11px;color:#9fb8b1}
+.tag{background:#123c2d;color:#71e8b6;border:1px solid #245b48;border-radius:999px;font-size:8px;font-weight:900;padding:5px 8px}
+.switchrow{border-top:1px solid #253942;padding:13px 0}
+.switch{accent-color:#35d399}
+.nav{
+ position:fixed;z-index:50;left:0;right:0;bottom:0;margin:0 auto;width:min(100%,760px);
+ padding:9px 12px calc(9px + env(safe-area-inset-bottom));
+ background:rgba(8,14,19,.93);backdrop-filter:blur(20px);
+ border:1px solid rgba(112,147,157,.17);border-bottom:0;border-radius:20px 20px 0 0;
+ box-shadow:0 -12px 32px rgba(0,0,0,.28)
+}
+.nav-inner{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.nav button{min-width:0;border:0;border-radius:12px;background:transparent;color:#71868d;
+ display:flex;align-items:center;justify-content:center;gap:4px;flex-direction:column;
+ font-size:9px;font-weight:800;padding:7px 2px;min-height:51px}
+.nav button svg{width:19px;height:19px;opacity:.82}
+.nav button.active{background:#12382c;color:#71e8b6}
+.nav button.active svg{opacity:1}
+.logtabs{display:flex;gap:8px;margin:16px 0 12px}
+.logtabs .btn.active{background:#123c2d;color:#75edba;border-color:#28694f}
+.toolbar{gap:8px}.console-box{background:#070d12;border:1px solid #263943;border-radius:15px;color:#c5d5d0;min-height:210px}
+.log{background:#101a21;border:1px solid #1d3039;padding:10px}
+.time{color:#6c8a88}.muted{color:#91a5aa}
+.cfg-chips{display:flex;gap:7px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none}
+.cfg-chips a{white-space:nowrap;text-decoration:none;background:#14232b;border:1px solid #2b4149;border-radius:999px;color:#a9c0ba;font-size:10px;font-weight:800;padding:8px 11px}
+.cfg-chips a:active{color:#6ce8b6;border-color:#2b9a70}
+.config-actions{display:flex;gap:8px;margin-top:16px}
+.toast{background:#142c25;border:1px solid #287452;color:#d8fff0;border-radius:13px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+#featureCards{display:grid;gap:10px}
+#featureCards .config-card{margin:0}
+#botList,#dashboardBotList{display:grid;gap:10px}
+#bot-editor .config-card{margin-bottom:12px}
+#configForm .config-card{scroll-margin-top:84px}
+@media(min-width:600px){
+ .app{padding-left:22px;padding-right:22px}
+ .top{margin-left:-22px;margin-right:-22px;padding-left:24px;padding-right:24px}
+ .heading{font-size:34px}
+ .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:380px){
+ .app{padding-left:12px;padding-right:12px}
+ .top{margin-left:-12px;margin-right:-12px}
+ .heading{font-size:27px}
+ .nav{padding-left:6px;padding-right:6px}
+ .nav button{font-size:8px}
+ .stats{gap:6px}
+ .stat{padding:10px 7px}
+ .stat b{font-size:15px}
+}
+
 </style>
 </head>
 <body>
