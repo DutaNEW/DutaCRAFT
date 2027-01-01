@@ -156,13 +156,13 @@ test('Java kick reason safely handles plain and malformed text', () => {
 test('redesigned Android UI scripts parse and expose safe Java chat controls', () => {
   const htmlPath = path.resolve(__dirname, '../../index.html')
   const html = fs.readFileSync(htmlPath, 'utf8')
-  const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)]
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
   assert.ok(scripts.length > 0, 'index.html should contain the app scripts')
   scripts.forEach((match, index) => new vm.Script(match[1], { filename: 'index.html:inline-' + index }))
   assert.match(html, /id="javaChatMessages"/)
   assert.match(html, /javaConnection/)
-  assert.match(html, /function refreshJavaChat\\(\\)/)
-  assert.match(html, /function executeJavaChatAction\\(/)
-  assert.match(html, /api\\('\\/chat\\/action'/)
-  assert.match(html, /if\\(consoleView==='chat'\\)refreshJavaChat\\(\\)/)
+  assert.match(html, /function refreshJavaChat\(\)/)
+  assert.match(html, /function executeJavaChatAction\(/)
+  assert.match(html, /api\('\/chat\/action'/)
+  assert.match(html, /if\(consoleView==='chat'\)refreshJavaChat\(\)/)
 })
