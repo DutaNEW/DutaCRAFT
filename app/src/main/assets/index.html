@@ -1054,6 +1054,7 @@ async function renderFeatures(){
   if(b.online){try{javaDetail=await api('/bots/'+encodeURIComponent(b.id))}catch(_){}}
   const nearby=javaDetail?.nearbyPlayerAlerts||{enabled:false,radius:16};
   const connection=javaDetail?.javaConnection||null;
+  const versionHint=javaDetail?.javaVersionHint||null;
   const javaWrap=document.getElementById('javaFeatureControls');
   if(javaWrap){
     const canControl=Boolean(b.online&&javaDetail?.nearbyPlayerAlerts);
@@ -1063,7 +1064,10 @@ async function renderFeatures(){
     const connectionBytes=connection
       ? '<div class="hint">Data jaringan: diterima '+Number(connection.receivedBytes||0)+' B · dikirim '+Number(connection.sentBytes||0)+' B</div>'
       : '';
-    javaWrap.innerHTML='<div class="server" style="margin:10px 0">'+esc(connectionLabel)+'</div>'+connectionBytes+'<div class="switchrow"><div class="lab"><b>Peringatan pemain sekitar</b><small>Memberi catatan saat pemain lain memasuki radius bot. Tidak menyerang atau mengubah pergerakan bot.</small></div><input class="switch" id="javaNearbyEnabled" type="checkbox" '+(nearby.enabled?'checked ':'')+'data-previous="'+String(Boolean(nearby.enabled))+'" '+(canControl?'':'disabled ')+'onchange="updateJavaNearbyAlerts(\''+esc(b.id)+'\')"></div>'
+    const versionHintHtml=versionHint
+      ? '<div class="notice" style="margin:10px 0">'+esc(versionHint.reason)+(versionHint.autoRetry?' · Percobaan versi otomatis dijadwalkan.':'')+'</div>'
+      : '';
+    javaWrap.innerHTML='<div class="server" style="margin:10px 0">'+esc(connectionLabel)+'</div>'+connectionBytes+versionHintHtml+'<div class="switchrow"><div class="lab"><b>Peringatan pemain sekitar</b><small>Memberi catatan saat pemain lain memasuki radius bot. Tidak menyerang atau mengubah pergerakan bot.</small></div><input class="switch" id="javaNearbyEnabled" type="checkbox" '+(nearby.enabled?'checked ':'')+'data-previous="'+String(Boolean(nearby.enabled))+'" '+(canControl?'':'disabled ')+'onchange="updateJavaNearbyAlerts(\''+esc(b.id)+'\')"></div>'
       +'<div class="field"><label for="javaNearbyRadius">Radius deteksi</label><select id="javaNearbyRadius" class="ctl" '+(canControl?'':'disabled ')+'onchange="updateJavaNearbyAlerts(\''+esc(b.id)+'\')">'+[8,12,16,24,32,48,64].map(n=>'<option value="'+n+'" '+(Number(nearby.radius)===n?'selected':'')+'>'+n+' blok</option>').join('')+'</select></div>'
       +(canControl?'<div class="hint">Status: '+(nearby.enabled?'Aktif':'Nonaktif')+'. Perubahan berlaku langsung.</div>':'<div class="hint">Jalankan bot terlebih dahulu untuk mengaktifkan atau mengubah pengaturan ini.</div>');
   }
